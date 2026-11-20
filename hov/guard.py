@@ -38,5 +38,6 @@ def check(session_dir: str | Path) -> dict:
     touched = [f for f in changed_files(base) if any(fnmatch.fnmatch(f, p) or f.startswith(p.rstrip("*"))
                                                     for p in pats)]
     chain = ledger.verify(session_dir)
-    return {"ok": not touched and not chain, "base_commit": base, "protected_changed": touched,
-            "ledger_problems": chain}
+    edited = ledger.edited_after_mark(session_dir)
+    return {"ok": not touched and not chain and not edited, "base_commit": base, "protected_changed": touched,
+            "ledger_problems": chain, "round_files_edited_after_decision": edited}

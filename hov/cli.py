@@ -180,7 +180,7 @@ def cmd_ab(args) -> int:
     if d:
         dd = res["decision"]
         ledger.append(args.session, "ab", plan=res["candidate"]["plan"], baseline=res["baseline"]["plan"],
-                      metric=args.metric, action=dd["action"], mean_gain=dd["mean_gain"],
+                      metric=args.metric, action=dd["action"], guard=res["guard"]["status"], mean_gain=dd["mean_gain"],
                       interval=dd["interval"], candidate_median=dd["candidate_median"],
                       baseline_median=dd["baseline_median"], evidence=res["record"], round=_round_no(args))
     _print({k: v for k, v in res.items() if k != "slices"})
@@ -321,7 +321,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("baseline")
     p.add_argument("candidate")
     p.add_argument("--metric", required=True, help="ttft@<tokens> or decode@<streams>")
-    p.add_argument("--slices", type=int, default=6)
+    p.add_argument("--slices", type=int, default=8, help="even; half are measured with each compile order")
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--min-gain", type=float, default=0.0, help="minimum relative gain to accept")
     p.add_argument("--no-quiet", action="store_true")

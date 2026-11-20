@@ -15,6 +15,7 @@ Rules you must keep:
 - The only file you write by hand is `runs/<session>/round-NN/verdict.json`; everything else
   comes from `hov guard`, `hov check`, `hov ab` and `hov ledger mark`.
 - `uv run hov verdict validate` must say `valid: true` before you mark the ledger.
-- Accept only a correct candidate with fusions kept, guard ok, at least one A/B accept and no
-  A/B reject on the target metrics. A failed guard makes the round invalid.
+- Decide with the table in `docs/protocol.md`: accept only a correct candidate with fusions kept,
+  `hov guard` ok, an A/B accept on the primary metric and `guard.status: ok` on every guard
+  metric. A failed `hov guard` makes the round invalid.
 - Write `notes` as a message to the optimizer: what the numbers say, why, and what not to retry.

@@ -7,7 +7,7 @@
 | A0 | uv project, ported stats/template/linter from kernel-harness | done (1dd0783) |
 | A1 | `hov` tools: units, segment localization, HETERO engine, check, bench, A/B, ledger, guard, verdict, sessions; HETERO baseline matrix | done (1dd0783, 67b8b23); baseline in `runs/hetero-baseline/` |
 | A2 | six skills, four roles rendered for Copilot and Claude Code, goal prompt, protocol docs, wiki pitfalls | done (67b8b23) |
-| A3 | Trial 1: Copilot (and Claude Code) run N rounds with the HETERO backend | next: needs a person in VS Code for Copilot |
+| A3 | Trial 1: Copilot (and Claude Code) run rounds with the HETERO backend | done: `docs/trials/2026-11-20-claude-subagents-smoke.md`, `docs/trials/2026-11-20-copilot.md` |
 | A4 | split runtime: per-segment compiled models (`hov/graph.py` already isolates segments), async pipelined prefill chunks, concurrent streams across devices, replicated bottleneck stages, chrome-trace timeline; NPU MLP offload with static chunks | planned |
 | A5 | Trial 2: both backends, Copilot vs Claude Code | planned |
 

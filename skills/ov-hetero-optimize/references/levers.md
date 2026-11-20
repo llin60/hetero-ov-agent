@@ -26,7 +26,7 @@ mean the hand-off or a serial dependency dominates.
 | Head placement | decode TPOT dominated by the head on the slower device | head on GPU avoids ~17 ms/token CPU head cost |
 | GPU `PERFORMANCE_HINT=THROUGHPUT` / `NUM_STREAMS` | decode@N with N>1 is no faster than decode@1 | measured on the whole-GPU plan: decode@4 +3.0% (A/B accept) but ttft@8192 -4.3% (A/B reject), so a trade-off (trial-claude-1 round 1) |
 | CPU threads / core type | CPU segment is the bottleneck | P-cores only may cut latency; more threads may help prefill |
-| `prefill_chunk` | long-prompt TTFT, memory pressure | changes kernel shapes; can help or hurt; measure |
+| `prefill_chunk` | long-prompt TTFT, memory pressure | measured on the whole-GPU plan: 2048 -> ttft@8192 +4.7% (A/B accept), decode@4 unchanged (guard ok), correct across chunk boundaries (`wiki/experience/copilot-prefill-chunk-tradeoff.md`); other sizes untested |
 | KV cache / inference precision | precision-bound stage | faster at a correctness cost: the check decides |
 
 ## Techniques from the references (credit, not code)

@@ -31,8 +31,16 @@ def load_config() -> dict:
     return yaml.safe_load((paths.root() / "configs" / "check.yaml").read_text())
 
 
+CHAT = "<|im_start|>user\n{body}\n\n{question}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+
+
 def load_prompts() -> dict:
-    return json.loads((paths.root() / "assets" / "prompts.json").read_text())
+    prompts = json.loads((paths.root() / "assets" / "prompts.json").read_text())
+    for p in prompts["prompts"]:
+        if "file" in p:
+            body = (paths.root() / "assets" / p["file"]).read_text()
+            p["text"] = CHAT.format(body=body.strip(), question=p["question"])
+    return prompts
 
 
 def _ref_path(model_dir: str, ref: str, prompts: dict) -> Path:
@@ -101,10 +109,15 @@ def run_check(plan: dict, engine: Engine | None = None, ref: str | None = None) 
         all_ref.append(refdata[f"{pid}.logits"])
         all_cand.append(cand)
     overall = compare(np.concatenate(all_ref), np.concatenate(all_cand))
+    lengths = {pid: int(len(refdata[f"{pid}.prompt"])) for pid in refdata["ids"]}
+    chunk = engine.chunk
+    coverage = {"prompt_tokens": lengths, "prefill_chunk": chunk,
+                "max_chunks_in_one_prefill": max(-(-n // chunk) for n in lengths.values()) if chunk else 1,
+                "note": "chunk boundaries are verified only when max_chunks_in_one_prefill > 1"}
     th = cfg["thresholds"]
     info = engine.info()
     fusion_ok = all(info["fusion"].get(k, 0) >= v for k, v in cfg["fusion"].items())
     correct = overall["top1_agreement"] >= th["top1_agreement_min"] and overall["mean_kl"] <= th["mean_kl_max"]
     return {"plan": plan["name"], "reference": ref, "reference_file": refdata["path"],
             "passed": bool(correct), "fusion_ok": fusion_ok, "overall": overall, "thresholds": th,
-            "per_prompt": per_prompt, "engine": info}
+            "per_prompt": per_prompt, "coverage": coverage, "engine": info}

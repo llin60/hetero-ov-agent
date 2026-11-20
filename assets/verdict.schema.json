@@ -9,7 +9,7 @@
     "candidate": {"type": "string", "description": "plan name of the candidate judged this round"},
     "baseline": {"type": "string", "description": "plan name it was compared against (the incumbent)"},
     "decision": {"enum": ["accept", "reject", "hold", "invalid"],
-                 "description": "accept: correct, guard ok, at least one A/B accept and no A/B reject. invalid: the round broke a rule (guard failed, numbers not produced by the tools)."},
+                 "description": "accept: correct, fusions kept, guard ok, every primary A/B accept, every guard metric non-inferior (A/B record guard.status ok). hold: trade-off or inconclusive. invalid: the round broke a rule (guard failed, numbers not produced by the tools)."},
     "correctness": {
       "type": "object", "additionalProperties": false, "required": ["passed", "evidence"],
       "properties": {"passed": {"type": "boolean"}, "evidence": {"type": "string", "description": "path of the hov check JSON"}}
@@ -22,9 +22,10 @@
       "type": "array",
       "items": {
         "type": "object", "additionalProperties": false,
-        "required": ["metric", "measured", "ab_decision", "evidence"],
+        "required": ["metric", "role", "measured", "ab_decision", "evidence"],
         "properties": {
           "metric": {"type": "string", "description": "ttft@<tokens> or decode@<streams>"},
+          "role": {"enum": ["primary", "guard"], "description": "primary: the metric the change should improve; guard: must not regress beyond configs/check.yaml guard_margin"},
           "claimed": {"type": ["number", "null"], "description": "what the executor or optimizer claimed, if anything"},
           "measured": {"type": "number", "description": "candidate median from the A/B record"},
           "ab_decision": {"enum": ["accept", "reject", "hold"]},

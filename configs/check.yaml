@@ -5,6 +5,8 @@ reference: ref-exact
 thresholds:
   top1_agreement_min: 0.97   # fraction of teacher-forced positions whose argmax matches the reference
   mean_kl_max: 0.001         # mean KL(reference || candidate) in nats per position
+guard_margin: 0.02           # a guard metric passes if its A/B interval excludes a loss larger than this
+                             # (A/A tests: identical plans differ by up to ~1% per slice)
 fusion:                      # fused kernels the runtime model must keep (per compiled model, summed)
   GatedDeltaNet: 18
   SDPA: 6

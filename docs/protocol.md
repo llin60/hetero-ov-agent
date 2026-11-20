@@ -56,23 +56,31 @@ comparison has records of its own: `uv run hov check <incumbent> --session <s>` 
 ## Decisions
 
 Each round has one **primary metric** (what the change should improve) and **guard metrics**
-(must not regress); the checker A/B-tests all of them against the incumbent.
+(must not regress); the checker A/B-tests all of them against the incumbent. A primary metric
+needs an A/B `accept`. A guard metric is judged by non-inferiority: its A/B record's
+`guard.status` is `ok` when the interval rules out a loss larger than `guard_margin`
+(`configs/check.yaml`, 2%), `regressed` when it rules out anything smaller, `inconclusive`
+otherwise. (Identical plans differ by up to ~1% per slice, so "any significant loss" would fail
+guards by chance.)
 
 | Situation | Decision |
 |---|---|
-| guard failed | invalid |
+| hov guard failed | invalid |
 | correctness or fusion check failed | reject |
-| primary A/B accept, no guard A/B reject | accept |
-| primary A/B accept, a guard A/B reject (a trade-off) | hold: the notes describe the trade-off; the optimizer decides |
-| primary A/B hold, nothing rejected | hold |
-| primary A/B reject | reject |
+| primary accept, every guard `ok` | accept |
+| primary accept, a guard `regressed` (a trade-off) | hold: the notes describe the trade-off; the optimizer decides |
+| primary accept, a guard `inconclusive` | hold: rerun that guard's A/B with more `--slices` first |
+| primary hold | hold |
+| primary reject | reject |
 
 ## Rules
 
+- Round files are frozen once decided: `hov ledger mark` fingerprints `hypothesis.md` and
+  `verdict.json`, and `hov guard` fails if either changes afterwards. Corrections go into the
+  next round's hypothesis.
 - The checker never trusts numbers it did not see in a record; `hov verdict validate` compares
   every measured value and decision with the cited A/B record.
-- Accept = correctness passed, fusion kept, guard ok, at least one target-metric A/B accept and
-  no A/B reject. Anything else is held or rejected; a failed guard makes the round invalid.
+- Accept follows the decision table above; `hov verdict validate` enforces it.
 - Prefill-only plans (`static_seq`) are compared on `ttft@N` only and need a correct dynamic
   sibling plan for the correctness check.
 - Stop conditions: budget used; two consecutive rounds held/rejected with nothing new learned;

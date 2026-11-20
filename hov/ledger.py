@@ -58,14 +58,39 @@ def verify(session_dir: str | Path) -> list[str]:
     return problems
 
 
+ROUND_FILES = ("hypothesis.md", "verdict.json")
+
+
+def round_file_hashes(session_dir: str | Path, round_no: int | None) -> dict:
+    if not round_no:
+        return {}
+    d = Path(session_dir) / f"round-{round_no:02d}"
+    return {f: hashlib.sha256((d / f).read_bytes()).hexdigest()[:16] for f in ROUND_FILES if (d / f).exists()}
+
+
 def mark(session_dir: str | Path, plan: str, status: str, reason: str, evidence: list[str],
          round_no: int | None = None) -> dict:
+    """Record a decision; the round's hypothesis and verdict are fingerprinted so later edits show."""
     if status not in STATUSES:
         raise ValueError(f"status must be one of {STATUSES}")
     missing = [e for e in evidence if not Path(e).exists()]
     if missing:
         raise FileNotFoundError(f"evidence files do not exist: {missing}")
-    return append(session_dir, "mark", plan=plan, status=status, reason=reason, evidence=evidence, round=round_no)
+    return append(session_dir, "mark", plan=plan, status=status, reason=reason, evidence=evidence, round=round_no,
+                  round_files=round_file_hashes(session_dir, round_no))
+
+
+def edited_after_mark(session_dir: str | Path) -> list[str]:
+    """Round files whose content changed after the last decision that fingerprinted them."""
+    last: dict[int, dict] = {}
+    for r in rows(session_dir):
+        if r["kind"] == "mark" and r.get("round_files"):
+            last[r["round"]] = r["round_files"]
+    out = []
+    for n, files in sorted(last.items()):
+        now = round_file_hashes(session_dir, n)
+        out += [f"round-{n:02d}/{f}" for f, h in files.items() if now.get(f) != h]
+    return out
 
 
 def table(session_dir: str | Path) -> list[dict]:

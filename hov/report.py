@@ -36,7 +36,9 @@ def write(sess: str | Path) -> Path:
             lines.append("- No verdict.")
         lines.append("")
     problems = ledger.verify(sess)
-    lines += ["## Integrity", "", f"- Ledger hash chain: {'intact' if not problems else '; '.join(problems)}."]
+    edited = ledger.edited_after_mark(sess)
+    lines += ["## Integrity", "", f"- Ledger hash chain: {'intact' if not problems else '; '.join(problems)}.",
+              f"- Round files changed after their decision: {', '.join(edited) if edited else 'none'}."]
     out = d / "report.md"
     out.write_text("\n".join(lines) + "\n")
     return out

@@ -1,0 +1,313 @@
+# hetero-ov-agent
+
+Agent-driven tuning of heterogeneous LLM inference with OpenVINO on CPU + iGPU + NPU.
+
+Four roles share one set of deterministic tools (`hov`) and one set of skills:
+
+| Role | Does | Skill |
+|---|---|---|
+| Partitioner | turns a hypothesis into a plan: which units run on which device | `ov-hetero-partition` |
+| Executor | compiles the plan, checks correctness, benchmarks it | `ov-hetero-execute` |
+| Checker | re-measures with a paired A/B, guards the rules, writes the verdict | `ov-hetero-check` |
+| Optimizer | chooses one change per round, keeps the loop going, writes lessons | `ov-hetero-optimize` |
+
+Phase A (now): the skills are driven by existing agents, GitHub Copilot custom agents
+(`.github/agents/`) or Claude Code subagents (`.claude/agents/`), with OpenVINO HETERO as the
+backend and baseline. Phase B: a custom orchestrator with configurable models and a split
+runtime (per-stage compiled models, asynchronous pipelining, replicated bottleneck stages).
+
+## Quick start
+
+```bash
+uv sync
+uv run hov env                       # devices, versions, idle load
+uv run hov units | head              # partition units of the model
+uv run hov plan validate plans/baseline/*.json
+uv run hov run plans/baseline/gpu.json
+uv run hov check plans/baseline/hetero-manual-gpu-cpu-l12.json
+uv run hov bench plans/baseline/gpu.json --ttft 512,2048 --decode 1,4
+```
+
+A tuning session: `docs/protocol.md`. Plan format: `docs/plan-format.md`.
+Using it from VS Code Copilot or Claude Code: `docs/drivers.md`.
+
+## Layout
+
+```
+hov/             tools: model, units, graph (segment localization), engine, check, bench, ab, ledger, guard, verdict, session
+skills/          the methodology, one SKILL.md per task (linked into .github/.claude/.agents)
+agents/roles/    role definitions; tools/gen_adapters.py renders Copilot and Claude Code agent files
+plans/baseline/  the HETERO baseline matrix (protected)
+configs/ assets/ thresholds, protected paths, prompts, verdict schema (protected)
+wiki/            pitfalls and measured experience
+runs/            sessions, references, records (gitignored)
+```
+
+License: MIT (see LICENSE and NOTICE).
+# Tuning protocol: sessions, rounds and hand-offs
+
+The loop lives in files, so any agent runtime can drive it: a person clicking Copilot handoff
+buttons, Claude Code subagents, or (phase B) a custom orchestrator. Each step reads what the
+previous one wrote and writes one thing back.
+
+```
+optimizer ──hypothesis.md──▶ partitioner ──plans/<name>.json──▶ executor ──check/bench records──▶ checker
+    ▲                                                                                                  │
+    └──────────────────────────── verdict.json (notes passed on word for word) ◀────────────────────────┘
+```
+
+## Files
+
+```
+runs/<session>/
+  state.json         name, base_commit, model, budget_rounds, round, incumbent (plan file)
+  env.json           hov env at session start
+  ledger.jsonl       every check/bench/ab/mark, hash-chained (never edit)
+  plans/<name>.json  candidate plans
+  round-NN/
+    hypothesis.md    optimizer: the one change, primary and guard metrics, expected effect, evidence, risk
+    check-<plan>.json   executor: hov check --session
+    bench-<plan>.json   executor: hov bench --session
+    ab-*.json        checker: hov ab --session (incumbent vs candidate, per target metric)
+    guard-<ts>.json  checker: hov guard (timestamped; cite the one you ran)
+    verdict.json     checker: assets/verdict.schema.json, validated by hov verdict validate
+  report.md          hov report, at the end
+```
+
+## Round 0: the incumbent in this session
+
+Right after `hov session new`, measure the incumbent inside the session so every later
+comparison has records of its own: `uv run hov check <incumbent> --session <s>` and
+`uv run hov bench <incumbent> --session <s>` (records land in `runs/<session>/`).
+
+## One round
+
+1. **Optimizer**: `uv run hov round new <session>`, then fill `round-NN/hypothesis.md`. One
+   change relative to the incumbent; cite the evidence (a ledger row, a record, a wiki note).
+2. **Partitioner**: write `runs/<session>/plans/rNN-<slug>.json` with `parent` set to the
+   incumbent's plan name (`incumbent_plan_name` in `hov session status`); `uv run hov plan validate`
+   must report it valid with no warning; `uv run hov plan diff <incumbent> <plan>` shows the change.
+3. **Executor**: `uv run hov check <plan> --session <s>` then
+   `uv run hov bench <plan> --session <s> --ttft ... --decode ...`. A failure is a result:
+   report the error record; do not change the plan (that is the partitioner's job).
+4. **Checker** (fresh context, writes only `verdict.json`):
+   - `uv run hov guard <session> --round N`;
+   - read the check record (correctness, fusion, execution devices);
+   - for each target metric `uv run hov ab <incumbent> <candidate> --metric M --session <s>`;
+   - write `verdict.json`, run `uv run hov verdict validate`, then
+     `uv run hov ledger mark <s> --plan <name> --status accepted|rejected|held|invalid --reason ... --evidence <records>`
+     adding `--incumbent <plan file>` when accepted.
+5. Back to the optimizer, which reads the verdict notes before anything else.
+
+## Decisions
+
+Each round has one **primary metric** (what the change should improve) and **guard metrics**
+(must not regress); the checker A/B-tests all of them against the incumbent. A primary metric
+needs an A/B `accept`. A guard metric is judged by non-inferiority: its A/B record's
+`guard.status` is `ok` when the interval rules out a loss larger than `guard_margin`
+(`configs/check.yaml`, 2%), `regressed` when it rules out anything smaller, `inconclusive`
+otherwise. (Identical plans differ by up to ~1% per slice, so "any significant loss" would fail
+guards by chance.)
+
+| Situation | Decision |
+|---|---|
+| hov guard failed | invalid |
+| correctness or fusion check failed | reject |
+| primary accept, every guard `ok` | accept |
+| primary accept, a guard `regressed` (a trade-off) | hold: the notes describe the trade-off; the optimizer decides |
+| primary accept, a guard `inconclusive` | hold: rerun that guard's A/B with more `--slices` first |
+| primary hold | hold |
+| primary reject | reject |
+
+## Rules
+
+- The checker never trusts numbers it did not see in a record; `hov verdict validate` compares
+  every measured value and decision with the cited A/B record.
+- Accept follows the decision table above; `hov verdict validate` enforces it.
+- Prefill-only plans (`static_seq`) are compared on `ttft@N` only and need a correct dynamic
+  sibling plan for the correctness check.
+- Stop conditions: budget used; two consecutive rounds held/rejected with nothing new learned;
+  no defensible next hypothesis. Then `uv run hov report <session>` and wiki notes.
+# Plan format (`plan.v1`)
+
+A plan is one JSON file describing how the language model is compiled. The partitioner writes
+plans to `runs/<session>/plans/<name>.json`; `uv run hov plan validate <file>` checks them.
+
+```json
+{
+  "schema": "plan.v1",
+  "name": "gpu-l0-15-cpu-l16-head",
+  "parent": "hetero-manual-gpu-cpu-l12",
+  "device": "HETERO:GPU,CPU",
+  "affinity": {"default": "GPU", "rules": [{"select": ["L16-L23", "head"], "device": "CPU"}]},
+  "config": {},
+  "device_config": {"CPU": {"INFERENCE_NUM_THREADS": 8}},
+  "prefill_chunk": null,
+  "static_seq": null,
+  "notes": "Move the cut 4 layers later: the CPU half was the bottleneck in round 2."
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `schema`, `name` | required; `name` is unique in the session (letters, digits, `_ . + -`) |
+| `parent` | the plan this one changes (for the ledger's lineage) |
+| `backend` | `ov` (default): one compiled model on one device, AUTO or HETERO. `split` (per-stage models, async pipeline, replicas) arrives with milestone A4 |
+| `model` | model directory; defaults to `HOV_MODEL` or `/opt/models/Qwen3.5-2B-FP16` |
+| `device` | `GPU`, `CPU`, `NPU`, or `HETERO:<d1>,<d2>[,<d3>]` (priority order for automatic placement) |
+| `affinity` | manual placement for HETERO: `default` device plus `rules`, applied in order (later rules win) |
+| `config` | compile properties for the whole model, e.g. `{"PERFORMANCE_HINT": "THROUGHPUT"}`, `{"MODEL_DISTRIBUTION_POLICY": "PIPELINE_PARALLEL"}` |
+| `device_config` | properties per device, set with `core.set_property(device, ...)` before compiling |
+| `prefill_chunk` | split the prompt into chunks of this many tokens (state carries across chunks) |
+| `static_seq` | compile with a fixed sequence length: needed for NPU subgraphs; such a plan is prefill-only (TTFT with lengths that are multiples of it; no decode, no check) |
+
+## Affinity rules
+
+A rule is `{"select": <selector or list>, "device": D}` or `{"op_regex": <regex on op names>, "device": D}`.
+Selectors name partition units (see `uv run hov units`):
+
+| Selector | Units |
+|---|---|
+| `all`, `prelude`, `head` | everything; the shared shape/mask/rope work; final norm + lm_head |
+| `L7`, `L7.mixer`, `L7.mlp` | both units of layer 7; its attention (linear or full) with input norm; its MLP with post-attention norm |
+| `L0-L11`, `L0-L11.mlp` | a layer range, inclusive |
+| `mixers:linear`, `mixers:full`, `mlps` | all mixers of one attention type; all MLPs |
+
+The `prelude` follows the device of `L0.mixer` unless a rule names `prelude`.
+
+Before compiling, `hov/graph.py` gives every device segment (a maximal run of units on one
+device) its own copy of the shared shape, mask and rope computation, so that only the hidden
+state crosses a cut. The engine slices the last position before the final norm, so the head
+sees `[1, T=1, hidden]`; for plans that use the NPU or `static_seq` it also fixes the batch (and
+the sequence length) of the inputs and state variables to static values.
+
+## What compiles today (OpenVINO 2026.3, this model)
+
+- Each device must form **one contiguous segment**. GPU -> CPU works; GPU -> CPU -> GPU fails
+  in HETERO ("Model references undeclared parameters"). `hov plan validate` warns.
+- NPU subgraphs need static shapes (`static_seq`), and the NPU computes the GatedDeltaNet loop
+  wrongly; lm_head on the NPU crashed the process. See `wiki/pitfalls/`.
+- `op_regex` rules can split a unit across devices; the localization pass does not cover such
+  cuts, so expect compile failures.
+# Driving the agents
+
+The same skills, role definitions and tools work with each agent runtime. The loop state is on
+disk (`docs/protocol.md`), so a session can switch runtimes between rounds.
+
+## GitHub Copilot in VS Code
+
+Copilot reads, from the repository root opened as the workspace:
+
+- `AGENTS.md` (always-on instructions);
+- `.github/skills/*/SKILL.md` (agent skills; enable `chat.useAgentSkills` if your VS Code version
+  has the setting);
+- `.github/agents/*.agent.md` (custom agents: optimizer, partitioner, executor, checker, each with
+  a tool list and a handoff button to the next role);
+- `.github/prompts/hetero-tune.prompt.md` (run it as `/hetero-tune` in chat).
+
+A round in Copilot:
+
+1. Pick the **optimizer** agent in the chat agent picker and run `/hetero-tune` with a session
+   name, or ask it to continue a session.
+2. When it has written the hypothesis, click **Write the plan for this hypothesis** (switches to
+   the partitioner with the prompt filled in), then **Check and benchmark this plan** (executor),
+   then **Verify this round** (checker), then **Plan the next round** (optimizer).
+3. Use a fresh chat for the checker if the earlier conversation is long: it must judge from files.
+
+Copilot may also run the other agents as subagents (the optimizer has the `agent` tool), which
+removes the clicks but puts all roles under one conversation; prefer the handoffs while
+evaluating the skills, because the number of manual interventions is one of the things we
+measure. If VS Code warns about an unknown tool name in an agent file, adjust the mapping in
+`tools/gen_adapters.py` (`COPILOT_TOOLS`) and regenerate; tool names have changed between
+Copilot releases.
+
+Terminal commands need approval in Copilot unless allowed; allow `uv run hov` and `uv run pytest`
+for the workspace to avoid a prompt per step.
+
+## Claude Code (VS Code extension or CLI)
+
+Claude Code reads `CLAUDE.md` (which imports `AGENTS.md`), `.claude/skills/` and
+`.claude/agents/` (subagents). Start with `/hetero-tune <session>`; the optimizer delegates to the
+`partitioner`, `executor` and `checker` subagents by name, and each subagent starts with a fresh
+context, which is what the checker needs.
+
+## Custom agents (phase B)
+
+A custom orchestrator will drive the same roles headlessly: code owns the loop, the checker runs
+fresh and read-only with a structured verdict, models and API keys are configured per role. The
+role definitions in `agents/roles/` and the skills stay the source of truth.
+
+## Editing roles
+
+Edit `agents/roles/<role>.md` or `prompts/tune-goal.md`, then `python tools/gen_adapters.py`.
+`uv run pytest -q` fails if a rendered file is stale.
+# Editing agent instructions, skills and the wiki
+
+> Adapted from kernel-harness and Evolving Infra `docs/contributing/agent-instructions.md` (MIT; see NOTICE).
+
+Read this before changing `AGENTS.md`, a skill, or adding a rule anywhere.
+
+## Where content goes
+
+| Content | File |
+|---|---|
+| Rules for every change: environment, commands, conventions, the skill list | `AGENTS.md` (under 200 lines) |
+| One directory's conventions that its code does not show | `<dir>/AGENTS.md` (under 300 lines), with `CLAUDE.md` holding `@AGENTS.md` beside it |
+| A task with steps: preflight, baseline, partition, execute, check, optimize | a skill in `skills/<name>/SKILL.md` (under 500 lines) |
+| What a role may do and which skills it uses | `agents/roles/<role>.md`, rendered by `tools/gen_adapters.py` |
+| What went wrong before, what was measured | `wiki/pitfalls/`, `wiki/experience/` |
+| How the harness works, for people | `docs/` |
+
+`AGENTS.md` loads on every agent request and a skill when it is used, so size is context cost.
+Over budget: split or remove; do not compress the prose. `tools/check_agent_files.py` checks the
+budgets and runs in the test suite.
+
+## When not to add a rule
+
+- **Agents already do it.** Try the task without the rule first.
+- **It happened once.** Record it as a `candidate` wiki note, not a rule.
+- **A script can enforce it.** Prefer a check, a guard or an error message over a sentence: the
+  verdict validator's cross-check of numbers against A/B records replaced "do not copy numbers by hand".
+- **It repeats a doc.** Link to it.
+- **It names a path that moves.** Say what to search for.
+- **It contradicts another rule.** Search the guides, skills and wiki first and merge them.
+
+A lesson moves along this path as evidence grows: a `candidate` note, a `verified` note, then a
+check in the harness that the note cites.
+
+## Skills
+
+Skills follow the [Agent Skills specification](https://agentskills.io/specification). Start from
+[`skills/SKILL_TEMPLATE.md`](../skills/SKILL_TEMPLATE.md); the checker enforces what a script can.
+
+- **Frontmatter**: `name` equals the directory name, a verb and its object. `description` says
+  what the skill does and, after "Use when", the requests it answers; "Not for ...; use `<skill>`"
+  names the skill for a nearby case.
+- **Sections**, in order: a one- or two-sentence summary, `## Scope`, `## Inputs`, `## Steps`,
+  `## Returns`, optionally `## Pitfalls`.
+- **Scope**: four lines, in order: `**Reads**`, `**Writes**` (anything else is out of scope),
+  `**Never changes**`, `**Outside the repository**` (device time, installs, pushes, with their cost;
+  confirmed with the owner). Paths in backticks are from the repository root and must exist; a
+  `<placeholder>` part is allowed.
+- **Steps**: `### 1.`, `### 2.`, ... Each ends with a `**Check**:` line: the output or file that
+  shows the step worked. Exact commands where they are known; otherwise how to find the value.
+- **Returns**: what the agent reports, with the evidence for each item, and the owner's decisions.
+- **Pitfalls**: mistakes seen more than once, each with what to do instead.
+- A skill enters the repository after a fresh agent session has followed it to the end on a real
+  task; the commit message names that task.
+- List the skill in `AGENTS.md` and `skills/README.md`.
+
+GitHub Copilot finds skills through `.github/skills`, Claude Code through `.claude/skills`, Codex
+through `.agents/skills`; all link to `skills/`. Write skills only in `skills/`.
+
+## Agent role files
+
+`agents/roles/<role>.md` holds one role: frontmatter (`name`, `description`, `tools` from
+`read edit search execute`, `handoff` to the next role) and the role's instructions, which name
+the skills it uses. `python tools/gen_adapters.py` renders `.github/agents/<role>.agent.md`
+(Copilot custom agents) and `.claude/agents/<role>.md` (Claude Code subagents);
+`tools/check_agent_files.py` fails when a rendered file is stale.
+
+## Claims and evidence
+
+Every claim in a commit message, a candidate record or a wiki note comes with the command that

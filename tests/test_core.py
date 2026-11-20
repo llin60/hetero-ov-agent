@@ -70,18 +70,42 @@ def test_ledger_chain_detects_edits(tmp_path):
     assert ledger.verify(tmp_path)
 
 
+def test_round_files_frozen_after_mark(tmp_path):
+    rd = tmp_path / "round-01"
+    rd.mkdir()
+    (rd / "hypothesis.md").write_text("h")
+    (rd / "verdict.json").write_text("{}")
+    ledger.mark(tmp_path, "p", "held", "r", [], 1)
+    assert ledger.edited_after_mark(tmp_path) == []
+    (rd / "hypothesis.md").write_text("h, cleaned up later")
+    assert ledger.edited_after_mark(tmp_path) == ["round-01/hypothesis.md"]
+
+
 def test_verdict_cross_checks_evidence(tmp_path):
     (tmp_path / "check.json").write_text(json.dumps({"plan": "cand", "passed": True}))
     (tmp_path / "guard.json").write_text(json.dumps({"ok": True}))
     (tmp_path / "ab.json").write_text(json.dumps({"metric": "ttft@2048", "candidate": {"plan": "cand"},
                                                   "decision": {"action": "hold", "candidate_median": 400.0}}))
+    (tmp_path / "ab2.json").write_text(json.dumps({"metric": "decode@4", "candidate": {"plan": "cand"},
+                                                   "decision": {"action": "reject", "candidate_median": 24.7},
+                                                   "guard": {"margin": 0.02, "status": "ok"}}))
     v = {"round": 1, "candidate": "cand", "decision": "accept",
          "correctness": {"passed": True, "evidence": "check.json"}, "guard": {"ok": True, "evidence": "guard.json"},
-         "measurements": [{"metric": "ttft@2048", "claimed": 300, "measured": 400.0, "ab_decision": "hold",
-                           "evidence": "ab.json"}], "notes": "x"}
+         "measurements": [{"metric": "ttft@2048", "role": "primary", "claimed": 300, "measured": 400.0,
+                           "ab_decision": "hold", "evidence": "ab.json"},
+                          {"metric": "decode@4", "role": "guard", "claimed": None, "measured": 24.7,
+                           "ab_decision": "reject", "evidence": "ab2.json"}], "notes": "x"}
     f = tmp_path / "verdict.json"
     f.write_text(json.dumps(v))
-    assert any("accept needs" in e for e in verdict.validate(f))
+    assert any("primary A/B to accept" in e for e in verdict.validate(f))
+    ab = json.loads((tmp_path / "ab.json").read_text())
+    ab["decision"]["action"] = "accept"
+    (tmp_path / "ab.json").write_text(json.dumps(ab))
+    v["measurements"][0]["ab_decision"] = "accept"
+    f.write_text(json.dumps(v))
+    assert verdict.validate(f) == []  # a small guard loss inside the margin does not block accept
+    v["measurements"][0]["ab_decision"] = "hold"
+    (tmp_path / "ab.json").write_text(json.dumps({**ab, "decision": {"action": "hold", "candidate_median": 400.0}}))
     v["decision"] = "hold"
     f.write_text(json.dumps(v))
     assert verdict.validate(f) == []

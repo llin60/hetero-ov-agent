@@ -55,12 +55,14 @@ use only `ttft@N` metrics whose N is a multiple of its `static_seq`.
 
 ### 4. Write and validate the verdict
 
-Choose the decision from the table in `docs/protocol.md` ("Decisions"): guard failed -> invalid;
-correctness or fusion failed -> reject; primary A/B accept and no guard reject -> accept; primary
-accept with a guard reject -> hold (a trade-off); primary hold -> hold; primary reject -> reject.
+Choose the decision from the table in `docs/protocol.md` ("Decisions"): hov guard failed ->
+invalid; correctness or fusion failed -> reject; primary A/B accept and every guard metric's
+`guard.status` `ok` -> accept; a guard `regressed` -> hold (trade-off); a guard `inconclusive` ->
+rerun that A/B with `--slices 16`, then decide; primary hold -> hold; primary reject -> reject.
+Guard metrics are judged by `guard.status` in their A/B record, not by `decision.action`.
 
 Write `round-<NN>/verdict.json` following `assets/verdict.schema.json`. `measured` is the
-record's `decision.candidate_median`; `claimed` is a number the hypothesis or executor stated for
+record's `decision.candidate_median`; `role` is `primary` or `guard` as the hypothesis names them; `claimed` is a number the hypothesis or executor stated for
 that metric, or null; quote verbal claims ("a few percent") in the notes instead. `notes` is a message to the optimizer: what the numbers say, why (devices busy,
 fusion lost, bottleneck moved), what not to retry.
 
@@ -89,8 +91,9 @@ Add `--incumbent` only for `accepted`.
 
 ## Pitfalls
 
-- Accepting on one metric while another target metric's A/B says `reject` is not allowed by the
-  validator; report the trade-off in the notes and hold, and let the optimizer decide the target.
+- A guard metric's `decision.action` can say `reject` for a loss of ~1% that is within noise
+  and tool bias (an A/A test of identical plans once rejected at -0.66%); judge guards by
+  `guard.status`, which applies the 2% margin.
 - The bench columns of `hov ledger show` are single runs; the A/B column is the evidence. A
   candidate can look fine in its bench row and still lose the A/B (seen in trial-claude-1).
 - An A/B `hold` with a large mean gain usually means noisy slices: rerun with more `--slices`

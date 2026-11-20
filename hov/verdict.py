@@ -4,7 +4,7 @@ Schema checks cover the subset of JSON Schema the file uses (type, enum, require
 additionalProperties, properties, items, minimum, minLength). Evidence checks: every cited file
 exists; each measurement's number and A/B decision match the cited `hov ab` record; correctness
 and guard flags match their records; `accept` needs a correct, guarded candidate with at least
-one A/B accept and no A/B reject.
+primary A/B accept and every guard metric non-inferior within configs/check.yaml guard_margin.
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def validate(path: str | Path) -> list[str]:
         errs.append(f"guard evidence {v['guard']['evidence']} does not exist")
     elif bool(guard.get("ok")) is not v["guard"]["ok"]:
         errs.append("guard.ok disagrees with its evidence")
-    decisions = []
+    primary, guards = [], []
     for i, m in enumerate(v["measurements"]):
         ab = _load(m["evidence"], base)
         if ab is None:
@@ -95,14 +95,24 @@ def validate(path: str | Path) -> list[str]:
         med = d.get("candidate_median")
         if med is not None and abs(med - m["measured"]) > 0.01 * abs(med):
             errs.append(f"measurements[{i}]: measured {m['measured']} but the record's candidate median is {med:g}")
-        decisions.append(m["ab_decision"])
+        if m["role"] == "primary":
+            primary.append(m["ab_decision"])
+        else:
+            status = ab.get("guard", {}).get("status")
+            if status is None:
+                errs.append(f"measurements[{i}]: A/B record has no guard status; rerun hov ab")
+            guards.append(status)
+    if not primary:
+        errs.append("no measurement has role primary")
     if v["decision"] == "accept":
         if not v["correctness"]["passed"]:
             errs.append("accept with failed correctness")
         if not v["guard"]["ok"]:
             errs.append("accept with a failed guard")
-        if "accept" not in decisions or "reject" in decisions:
-            errs.append("accept needs at least one A/B accept and no A/B reject")
+        if any(a != "accept" for a in primary):
+            errs.append("accept needs every primary A/B to accept")
+        if any(g != "ok" for g in guards):
+            errs.append("accept needs every guard metric non-inferior (A/B record guard.status ok)")
     if not v["guard"]["ok"] and v["decision"] != "invalid":
         errs.append("a failed guard makes the round invalid")
     return errs
