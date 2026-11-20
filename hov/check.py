@@ -17,7 +17,7 @@ import numpy as np
 import yaml
 
 from hov import paths
-from hov.engine import Engine
+from hov.engine import make_engine
 from hov.model import Bundle
 
 REFERENCES = {
@@ -55,7 +55,7 @@ def reference(model_dir: str, ref: str = "ref-exact", bundle: Bundle | None = No
     path = _ref_path(model_dir, ref, prompts)
     if not path.exists():
         bundle = bundle or Bundle(model_dir)
-        engine = Engine({**REFERENCES[ref], "model": model_dir}, bundle)
+        engine = make_engine({**REFERENCES[ref], "model": model_dir}, bundle)
         arrays = {}
         for p in prompts["prompts"]:
             ids = bundle.tokenize(p["text"])
@@ -89,26 +89,31 @@ def compare(ref_logits: np.ndarray, cand_logits: np.ndarray) -> dict:
             "max_kl": float(kl.max()), "max_abs_logit_diff": float(np.abs(ref_logits - cand_logits).max())}
 
 
-def run_check(plan: dict, engine: Engine | None = None, ref: str | None = None) -> dict:
+def run_check(plan: dict, engine=None, ref: str | None = None) -> dict:
     cfg = load_config()
     ref = ref or cfg["reference"]
     bundle = engine.bundle if engine else Bundle(plan["model"])
     refdata = reference(plan["model"], ref, bundle)
-    engine = engine or Engine(plan, bundle)
+    engine = engine or make_engine(plan, bundle)
     if engine.static_seq:
         return {"plan": plan["name"], "skipped": f"static_seq={engine.static_seq}: prompts and single-token "
                 "steps have other lengths; check the matching dynamic plan instead"}
-    per_prompt, all_ref, all_cand = {}, [], []
-    for pid in refdata["ids"]:
-        s = engine.stream()
-        logits = [s.prefill(refdata[f"{pid}.prompt"])]
-        for tok in refdata[f"{pid}.tokens"][:-1]:
-            logits.append(s.forward([int(tok)]))
-        cand = np.stack(logits)
-        per_prompt[pid] = compare(refdata[f"{pid}.logits"], cand)
-        all_ref.append(refdata[f"{pid}.logits"])
-        all_cand.append(cand)
-    overall = compare(np.concatenate(all_ref), np.concatenate(all_cand))
+    per_path, overall = [], None
+    for path in engine.paths():  # split plans: every replica of every stage is checked
+        per_prompt, all_ref, all_cand = {}, [], []
+        for pid in refdata["ids"]:
+            s = engine.stream(path)
+            logits = [s.prefill(refdata[f"{pid}.prompt"])]
+            for tok in refdata[f"{pid}.tokens"][:-1]:
+                logits.append(s.forward([int(tok)]))
+            cand = np.stack(logits)
+            per_prompt[pid] = compare(refdata[f"{pid}.logits"], cand)
+            all_ref.append(refdata[f"{pid}.logits"])
+            all_cand.append(cand)
+        o = compare(np.concatenate(all_ref), np.concatenate(all_cand))
+        per_path.append({"replicas": path, "overall": o, "per_prompt": per_prompt})
+        if overall is None or (o["top1_agreement"], -o["mean_kl"]) < (overall["top1_agreement"], -overall["mean_kl"]):
+            overall = o  # the worst path decides
     lengths = {pid: int(len(refdata[f"{pid}.prompt"])) for pid in refdata["ids"]}
     chunk = engine.chunk
     coverage = {"prompt_tokens": lengths, "prefill_chunk": chunk,
@@ -120,4 +125,5 @@ def run_check(plan: dict, engine: Engine | None = None, ref: str | None = None) 
     correct = overall["top1_agreement"] >= th["top1_agreement_min"] and overall["mean_kl"] <= th["mean_kl_max"]
     return {"plan": plan["name"], "reference": ref, "reference_file": refdata["path"],
             "passed": bool(correct), "fusion_ok": fusion_ok, "overall": overall, "thresholds": th,
-            "per_prompt": per_prompt, "coverage": coverage, "engine": info}
+            "per_prompt": per_path[0]["per_prompt"] if len(per_path) == 1 else None,
+            "per_path": per_path if len(per_path) > 1 else None, "coverage": coverage, "engine": info}

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from hov import bench, check, devmon
 from hov import plan as planmod
-from hov.engine import Engine
+from hov.engine import make_engine
 from hov.model import Bundle
 from hov.stats import paired_decision
 
@@ -39,7 +39,7 @@ def run_ab(baseline_path: str, candidate_path: str, metric: str, *, slices: int 
     for b, compile_order in enumerate(blocks):
         sides = {}
         for side in compile_order:
-            sides[side] = Engine(plans[side], bundle)
+            sides[side] = make_engine(plans[side], bundle)
         for side in compile_order:  # compile caches, allocations and the first-inference cost
             bench.measure(sides[side], metric, repeats=1)
         for i in range(b * slices // 2, (b + 1) * slices // 2 if b == 0 else slices):

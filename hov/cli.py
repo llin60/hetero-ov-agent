@@ -107,10 +107,10 @@ def cmd_plan_diff(args) -> int:
 
 def cmd_run(args) -> int:
     from hov import plan as planmod
-    from hov.engine import Engine
+    from hov.engine import make_engine
 
     pl = planmod.load(args.plan)
-    e = Engine(pl)
+    e = make_engine(pl)
     ids = e.bundle.tokenize(args.prompt)
     s = e.stream()
     t0 = time.perf_counter()
@@ -145,7 +145,7 @@ def cmd_check(args) -> int:
 def cmd_bench(args) -> int:
     from hov import bench, devmon, ledger
     from hov import plan as planmod
-    from hov.engine import Engine
+    from hov.engine import make_engine
 
     pl = planmod.load(args.plan)
     q = devmon.quiet(1.0)
@@ -153,8 +153,13 @@ def cmd_bench(args) -> int:
         _print({"error": "devices busy before measuring", "quiet": q})
         return 2
     try:
-        e = Engine(pl)
-        res = bench.run_bench(e, _ints(args.ttft), _ints(args.decode), repeats=args.repeats, steps=args.steps)
+        e = make_engine(pl)
+        trace_dir = None
+        if args.trace:
+            trace_dir = _artifact_dir(args) or paths.runs_dir() / "traces"
+            Path(trace_dir).mkdir(parents=True, exist_ok=True)
+        res = bench.run_bench(e, _ints(args.ttft), _ints(args.decode), repeats=args.repeats, steps=args.steps,
+                              trace_dir=trace_dir)
     except Exception as ex:
         res = {"plan": pl["name"], "error": f"{type(ex).__name__}: {ex}".strip()[-2000:]}
     res["quiet_before"] = q
@@ -314,6 +319,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--repeats", type=int, default=5)
     p.add_argument("--steps", type=int, default=32)
     p.add_argument("--no-quiet", action="store_true", help="measure even if devices are busy")
+    p.add_argument("--trace", action="store_true", help="split backend: write a Chrome trace per metric")
     sess(p)
     p.set_defaults(fn=cmd_bench)
 

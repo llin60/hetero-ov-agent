@@ -1,0 +1,24 @@
+{
+ "schema": "plan.v1",
+ "name": "split-dp-gpu-cpu",
+ "backend": "split",
+ "stages": [
+  {
+   "id": "all",
+   "select": "all",
+   "replicas": [
+    {
+     "device": "GPU"
+    },
+    {
+     "device": "CPU"
+    }
+   ],
+   "assign": [
+    1,
+    1
+   ]
+  }
+ ],
+ "notes": "Stream-level data parallelism: the whole model on GPU and on CPU, streams split 1:1. decode@4 +16.6% vs GPU-only (A/B accept, 2026-11-20)."
+}

@@ -85,8 +85,14 @@ class Engine:
         self.static_seq = plan.get("static_seq")
         self.chunk = plan.get("prefill_chunk") or self.static_seq
 
-    def stream(self) -> "Stream":
+    def stream(self, replicas: list[int] | None = None) -> "Stream":
         return Stream(self)
+
+    def paths(self) -> list[list[int] | None]:
+        return [None]
+
+    def reset_assignment(self) -> None:
+        pass
 
     def info(self) -> dict:
         """Where the plan actually ran and whether the fused kernels survived."""
@@ -155,3 +161,16 @@ class Stream:
                 break
             logits = self.forward([tok])
         return out
+
+
+def make_engine(plan: dict, bundle: Bundle | None = None):
+    """Engine for the plan's backend: `ov` (one compiled model) or `split` (stage models)."""
+    plan = planmod.normalize(plan)
+    if plan.get("backend") == "split":
+        errs = planmod.fatal(planmod.validate(plan))
+        if errs:
+            raise planmod.PlanError("; ".join(errs))
+        from hov.split import SplitEngine
+
+        return SplitEngine(plan, bundle)
+    return Engine(plan, bundle)

@@ -1,0 +1,31 @@
+{
+ "schema": "plan.v1",
+ "name": "split-pipe-gpu-cpu-l12",
+ "backend": "split",
+ "prefill_chunk": 1024,
+ "pipeline": true,
+ "stages": [
+  {
+   "id": "front",
+   "select": "L0-L11",
+   "replicas": [
+    {
+     "device": "GPU"
+    }
+   ]
+  },
+  {
+   "id": "back",
+   "select": [
+    "L12-L23",
+    "head"
+   ],
+   "replicas": [
+    {
+     "device": "CPU"
+    }
+   ]
+  }
+ ],
+ "notes": "GPU runs layers 0-11, CPU runs 12-23 and the head; 1024-token prefill chunks pipelined across the two stages."
+}

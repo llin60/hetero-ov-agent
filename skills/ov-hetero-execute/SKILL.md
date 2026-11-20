@@ -54,6 +54,9 @@ failed check with other settings: report it.
 uv run hov bench runs/<session>/plans/<name>.json --session <session> --ttft <lengths> --decode <streams>
 ```
 
+For `backend: split` plans add `--trace`: one Chrome trace per metric lands next to the record
+(`trace` field), for the optimizer to find the critical stage.
+
 **Check**: the record path is printed and `quiet_before.quiet` is true. If the bench refused
 because devices were busy, wait and rerun; never pass `--no-quiet` in a tuning session.
 

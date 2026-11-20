@@ -8,7 +8,8 @@
 | A1 | `hov` tools: units, segment localization, HETERO engine, check, bench, A/B, ledger, guard, verdict, sessions; HETERO baseline matrix | done (1dd0783, 67b8b23); baseline in `runs/hetero-baseline/` |
 | A2 | six skills, four roles rendered for Copilot and Claude Code, goal prompt, protocol docs, wiki pitfalls | done (67b8b23) |
 | A3 | Trial 1: Copilot (and Claude Code) run rounds with the HETERO backend | done: `docs/trials/2026-11-20-claude-subagents-smoke.md`, `docs/trials/2026-11-20-copilot.md` |
-| A4 | split runtime: per-segment compiled models (`hov/graph.py` already isolates segments), async pipelined prefill chunks, concurrent streams across devices, replicated bottleneck stages, chrome-trace timeline; NPU MLP offload with static chunks | planned |
+| A4 | split backend: per-stage compiled models (bit-exact), replicas with stream pinning (stream-level data parallelism), pipelined chunked prefill, static NPU variants for MLP stages, request pooling for the NPU, Chrome traces; decode throughput measured over a common window | done (core): `wiki/experience/split-backend-20261120.md` |
+| A4b | batching streams into one request (B > 1), asymmetric prefill chunks, continuous scheduling across streams, CPU replica precision/weight compression, static-KV attention for the NPU (or NPUW) | planned |
 | A5 | Trial 2: both backends, Copilot vs Claude Code | planned |
 
 What A3 measures: final incumbent vs best baseline per target metric (A/B records), correctness,
@@ -30,5 +31,6 @@ the protocol), and which skill text had to change.
 
 - HETERO: one contiguous segment per device on this model (`wiki/pitfalls/hetero-one-segment-per-device.md`).
 - NPU: static shapes only; GatedDeltaNet wrong; lm_head crash (`wiki/pitfalls/npu-static-shapes-and-limits.md`).
-- Concurrent batch-1 streams do not batch: decode@4 equals decode@1 on the GPU; real batching
-  of streams is a split-runtime feature.
+- Concurrent batch-1 streams do not batch: decode@4 equals decode@1 on the GPU; batching streams
+  into one request is planned (A4b). Replicating on GPU + CPU gives +16.6% until shared
+  bandwidth caps it.

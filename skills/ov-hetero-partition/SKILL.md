@@ -40,7 +40,10 @@ uv run hov units
 ```
 
 Read [references/placement-rules.md](references/placement-rules.md) for what compiles, what is
-numerically wrong on which device, and which properties exist.
+numerically wrong on which device, and which properties exist. Choose the backend: `ov` (one
+compiled model; HETERO needs one contiguous segment per device) or `split` (stages with
+replicas, NPU MLP stages, pipelined prefill; format in `docs/plan-format.md`, examples in
+`plans/examples/`). Keep the incumbent's backend unless the hypothesis is about changing it.
 
 **Check**: the change does not hit a rule marked "fails" there; if it does, return to the
 optimizer with the rule and its wiki note instead of writing the plan.
@@ -75,6 +78,8 @@ optimizer); for single-device plans `segments` is null, which passes.
 ## Pitfalls
 
 - A device in two segments (GPU -> CPU -> GPU) does not compile with HETERO on this model; give
-  each device one contiguous run of units.
+  each device one contiguous run of units, or use the split backend.
+- Split stages must tile the units in order: `["L0-L11", "L12.mixer"]` then `"L12.mlp"` then
+  `["L13-L23", "head"]`; a range with `.mlp` selects only MLP units.
 - `prelude` follows `L0.mixer`; moving layer 0 moves the shared shape work with it.
 - Plans with `static_seq` are prefill-only; say so in `notes` so the executor skips decode.

@@ -22,7 +22,7 @@ plans to `runs/<session>/plans/<name>.json`; `uv run hov plan validate <file>` c
 |---|---|
 | `schema`, `name` | required; `name` is unique in the session (letters, digits, `_ . + -`) |
 | `parent` | the plan this one changes (for the ledger's lineage) |
-| `backend` | `ov` (default): one compiled model on one device, AUTO or HETERO. `split` (per-stage models, async pipeline, replicas) arrives with milestone A4 |
+| `backend` | `ov` (default): one compiled model on one device, AUTO or HETERO. `split`: per-stage compiled models with replicas and pipelining (section below) |
 | `model` | model directory; defaults to `HOV_MODEL` or `/opt/models/Qwen3.5-2B-FP16` |
 | `device` | `GPU`, `CPU`, `NPU`, or `HETERO:<d1>,<d2>[,<d3>]` (priority order for automatic placement) |
 | `affinity` | manual placement for HETERO: `default` device plus `rules`, applied in order (later rules win) |
@@ -53,9 +53,45 @@ the sequence length) of the inputs and state variables to static values.
 
 ## What compiles today (OpenVINO 2026.3, this model)
 
-- Each device must form **one contiguous segment**. GPU -> CPU works; GPU -> CPU -> GPU fails
-  in HETERO ("Model references undeclared parameters"). `hov plan validate` warns.
+- HETERO: each device must form **one contiguous segment**. GPU -> CPU works; GPU -> CPU -> GPU
+  fails ("Model references undeclared parameters"); `hov plan validate` warns. The split
+  backend has no such limit.
 - NPU subgraphs need static shapes (`static_seq`), and the NPU computes the GatedDeltaNet loop
   wrongly; lm_head on the NPU crashed the process. See `wiki/pitfalls/`.
 - `op_regex` rules can split a unit across devices; the localization pass does not cover such
   cuts, so expect compile failures.
+
+## Split backend (`"backend": "split"`)
+
+The model is cut into stages, each compiled separately, so devices can interleave freely and
+work concurrently. Examples: `plans/examples/split-*.json`.
+
+```json
+{
+  "schema": "plan.v1", "name": "r03-dp-gpu3-cpu1", "backend": "split",
+  "prefill_chunk": 1024, "pipeline": true,
+  "stages": [
+    {"id": "front", "select": ["L0-L11", "L12.mixer"], "replicas": [{"device": "GPU"}]},
+    {"id": "mlp12", "select": "L12.mlp", "replicas": [{"device": "NPU", "static_seq": [1, 1024]}]},
+    {"id": "back", "select": ["L13-L23", "head"],
+     "replicas": [{"device": "GPU"}, {"device": "CPU", "config": {"INFERENCE_NUM_THREADS": 4}}],
+     "assign": [3, 1]}
+  ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `stages[]` | in execution order; their selectors must tile all units without gaps (`prelude` joins the first stage) |
+| `stages[].replicas` | one compiled copy of the stage per entry: `device`, optional compile `config`, optional `static_seq` |
+| `stages[].assign` | integer weight per replica: streams are spread by weighted round robin and pinned for life (a request holds that stage's state) |
+| `replicas[].static_seq` | list of static token counts (e.g. `[1, 256]`): compiled variants for a static-shape device; inputs are padded to the smallest variant that fits. Only for stateless stages (MLP units), the only kind the NPU computes correctly |
+| `pipeline` | `true`: a chunked prefill runs as a pipeline, stage s on chunk k+1 while stage s+1 works on chunk k |
+| `prefill_chunk` | chunk size; with NPU stages it must be one of the stage's `static_seq` values (or smaller) |
+| `config`, `device_config` | as for `ov`; a replica's `config` overrides `config` |
+
+How it runs: one thread per stream; a decode step runs the stream's stages in order on its
+pinned replicas; different streams run at the same time, so replicas on different devices
+serve streams in parallel (stream-level data parallelism). `hov check` checks every replica
+of every stage (`per_path` in the record); `hov bench --trace` writes a Chrome trace per metric
+(open in ui.perfetto.dev) with one track per stage replica.

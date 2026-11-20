@@ -1,0 +1,47 @@
+{
+ "schema": "plan.v1",
+ "name": "split-npu-mlp12",
+ "backend": "split",
+ "prefill_chunk": 256,
+ "pipeline": true,
+ "stages": [
+  {
+   "id": "a",
+   "select": [
+    "L0-L11",
+    "L12.mixer"
+   ],
+   "replicas": [
+    {
+     "device": "GPU"
+    }
+   ]
+  },
+  {
+   "id": "m12",
+   "select": "L12.mlp",
+   "replicas": [
+    {
+     "device": "NPU",
+     "static_seq": [
+      1,
+      256
+     ]
+    }
+   ]
+  },
+  {
+   "id": "b",
+   "select": [
+    "L13-L23",
+    "head"
+   ],
+   "replicas": [
+    {
+     "device": "GPU"
+    }
+   ]
+  }
+ ],
+ "notes": "Layer 12's MLP on the NPU (static 1- and 256-token variants), the rest on GPU, prefill pipelined in 256-token chunks. Correct (mean KL 1.2e-4); no speedup with one MLP."
+}

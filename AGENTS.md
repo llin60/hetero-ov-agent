@@ -23,14 +23,15 @@ or **running a tuning session**. Both follow these rules.
 | `hov plan validate <plan>...` | check plan files and see their device segments |
 | `hov run <plan>` | smoke-test a plan by generating text |
 | `hov check <plan>` | correctness vs the CPU-f32 reference, execution devices, fused kernels |
-| `hov bench <plan>` | TTFT (`ttft@N`) and multi-stream decode (`decode@N`) |
+| `hov bench <plan>` | TTFT (`ttft@N`) and multi-stream decode (`decode@N`); `--trace` for split plans |
 | `hov ab <base> <cand> --metric M` | accept/reject/hold a candidate (paired slices, 2 SE) |
 | `hov session new/status`, `hov round new` | open a session and its rounds |
 | `hov guard <session>` | protected files untouched, ledger intact |
 | `hov verdict validate <file>` | check a verdict against the schema and its evidence |
 | `hov ledger show/mark <session>`, `hov report <session>` | results table, decisions, final report |
 
-Plan format: `docs/plan-format.md`. Session and round files: `docs/protocol.md`.
+Plan format (backends `ov` and `split`): `docs/plan-format.md`; example split plans in
+`plans/examples/`. Session and round files: `docs/protocol.md`.
 
 ## Tuning sessions (read docs/protocol.md)
 

@@ -112,3 +112,24 @@ def test_verdict_cross_checks_evidence(tmp_path):
     v["measurements"][0]["measured"] = 300.0
     f.write_text(json.dumps(v))
     assert any("candidate median" in e for e in verdict.validate(f))
+
+
+def test_split_plan_validation():
+    from hov.split import _assignment
+
+    ok = _plan(backend="split", stages=[
+        {"id": "a", "select": "L0-L11", "replicas": [{"device": "GPU"}]},
+        {"id": "m", "select": "L12.mlp", "replicas": [{"device": "NPU", "static_seq": [1, 256]}]},
+        {"id": "b", "select": ["L12-L23", "head"], "replicas": [{"device": "GPU"}, {"device": "CPU"}], "assign": [3, 1]}])
+    errs = plan.validate(ok, LT24)
+    assert any("continue the execution order" in e for e in errs)  # L12.mixer is missing before m
+    ok["stages"][0]["select"] = ["L0-L11", "L12.mixer"]
+    ok["stages"][2]["select"] = ["L13-L23", "head"]
+    assert plan.validate(ok, LT24) == []
+    bad = json.loads(json.dumps(ok))
+    del bad["stages"][1]["replicas"][0]["static_seq"]
+    assert any("NPU replicas need static_seq" in e for e in plan.validate(bad, LT24))
+    gap = json.loads(json.dumps(ok))
+    gap["stages"] = gap["stages"][:2]
+    assert any("cover every unit" in e for e in plan.validate(gap, LT24))
+    assert _assignment([3, 1]) == [0, 1, 0, 0] and _assignment([1, 1]) == [0, 1]

@@ -148,7 +148,9 @@ class _Localizer:
             return self.cache[key]
         t = node.get_type_name()
         if t == "Constant":
-            new = ov.op.Constant(node.get_tensor_view(), shared_memory=True)
+            # A real copy: a constant folded during reshape can be freed once its consumers are
+            # rewired, and a shared-memory copy would then read garbage (seen: shape 1.3e14).
+            new = ov.op.Constant(node.get_tensor_view(), shared_memory=False)
         elif t == "ShapeOf":
             x = node.input_value(0)
             src = x.get_node()

@@ -34,7 +34,7 @@ Each rule names its evidence. "fails" = does not compile or run; "wrong" = runs 
 
 Source: `wiki/experience/hetero-baseline-20261120.md`.
 
-## Levers available with the HETERO backend
+## Levers available with the HETERO backend (also expressible with `split`)
 
 - **Cut point** of a GPU -> CPU (or CPU -> GPU) pipeline: which layers run where. The CPU is
   15-25x slower than the GPU for FP16 prefill, so CPU segments only pay off when the GPU is the
@@ -50,9 +50,19 @@ Source: `wiki/experience/hetero-baseline-20261120.md`.
 - **Prefill chunking** (`prefill_chunk`): bounds memory and changes kernel shapes for long prompts.
 - **Static shapes** (`static_seq`): required for any NPU subgraph; makes the plan prefill-only.
 
-## Not available until the split runtime (milestone A4)
+## Split backend (`backend: split`, `docs/plan-format.md`)
 
-Pipelining prefill chunks across devices, running different streams on different devices at the
-same time, replicating a bottleneck stage on several devices, NPU-only MLP offload with the rest
-on GPU. If a hypothesis needs one of these, record it as such in the hypothesis and pick a
-HETERO-expressible variant or stop.
+| Placement | Result | Evidence |
+|---|---|---|
+| Any stage cut, including inside a layer (mixer / MLP) | compiles; CPU f32 chain equals the whole model bit for bit | `tests/test_model.py::test_split_stages_match_the_whole_model_bit_exactly` |
+| Devices interleaved (GPU -> NPU -> GPU) | works (no one-segment limit) | `wiki/experience/split-backend-20261120.md` |
+| Whole model replicated on GPU + CPU, streams 1:1 (`plans/examples/split-dp-gpu-cpu.json`) | decode@4 +16.6% vs GPU-only (A/B accept); GPU streams slow to ~10 tok/s each, CPU ~4.4: shared bandwidth caps the total near 29 tok/s | same note |
+| One MLP on NPU (static [1, 256]), rest GPU, 256-token pipelined prefill | correct (mean KL 1.2e-4); ttft@8192 2.50 s vs 2.41 s GPU-only with the same chunks: no gain; NPU busy 6% | same note |
+| 256-token prefill chunks on GPU (any plan) | GPU itself 33% slower than unchunked (ttft@8192 2.41 s vs 1.82 s) | same note |
+| GPU L0-11 -> CPU L12-23 pipelined, 1024-token chunks | correct; slower than the HETERO version (ttft@2048 8.6 s vs 5.6 s; CPU stage busy 0.25 vs 0.74), cause not yet known | same note |
+| NPU replica of a stage holding state (any mixer) | refused: `static_seq` needs a stateless stage | `hov/split.py` |
+
+CPU replicas default to 4 threads on the 4 P-cores (latency hint). 16 threads (adding E-cores and
+LP E-cores) was slower in a quick test (decode 11 vs 17.8 tok/s); thread count and core type are
+open levers. The CPU computes in f32 from bf16 weights, so a CPU replica reads ~2x the bytes per
+token of the GPU: this is what makes it compete for bandwidth.

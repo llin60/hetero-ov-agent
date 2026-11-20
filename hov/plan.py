@@ -9,9 +9,9 @@ from pathlib import Path
 
 from hov import paths, units
 
-BACKENDS = ("ov",)  # "split" (custom multi-model runtime) arrives with milestone A4
+BACKENDS = ("ov", "split")
 KEYS = {"schema", "name", "backend", "model", "device", "affinity", "config", "device_config",
-        "static_seq", "prefill_chunk", "notes", "parent"}
+        "static_seq", "prefill_chunk", "notes", "parent", "stages", "pipeline"}
 DEVICES = ("CPU", "GPU", "NPU")
 
 
@@ -57,6 +57,8 @@ def validate(plan: dict, layer_types: list[str] | None = None) -> list[str]:
         errs.append("name is required: letters, digits, _ . + -")
     if plan.get("backend") not in BACKENDS:
         errs.append(f"backend must be one of {BACKENDS}")
+    if plan.get("backend") == "split":
+        return errs + _validate_split(plan, layer_types)
     device = plan.get("device")
     if not isinstance(device, str) or not device:
         errs.append("device is required, e.g. GPU or HETERO:GPU,CPU")
@@ -114,6 +116,55 @@ def validate(plan: dict, layer_types: list[str] | None = None) -> list[str]:
                         "compile such placements of this model (wiki/pitfalls/hetero-one-segment-per-device.md)")
     if "NPU" in (hdevs or [device]) and not plan.get("static_seq"):
         errs.append("warning: NPU subgraphs usually need static shapes; set static_seq (prefill-only plan)")
+    return errs
+
+
+def _validate_split(plan: dict, layer_types: list[str] | None) -> list[str]:
+    errs = []
+    for key in ("device", "affinity", "static_seq"):
+        if plan.get(key) is not None:
+            errs.append(f"{key} is not used by the split backend; put devices in stages[].replicas")
+    sts = plan.get("stages")
+    if not isinstance(sts, list) or not sts:
+        return errs + ["split plans need stages: [{id, select, replicas: [{device}], assign?}, ...]"]
+    ids = [st.get("id") for st in sts]
+    if len(set(ids)) != len(ids) or not all(isinstance(i, str) and i for i in ids):
+        errs.append("stage ids must be unique non-empty strings")
+    for st in sts:
+        sid = st.get("id")
+        unknown = set(st) - {"id", "select", "replicas", "assign", "notes"}
+        if unknown:
+            errs.append(f"stage {sid}: unknown keys {sorted(unknown)}")
+        reps = st.get("replicas")
+        if not isinstance(reps, list) or not reps:
+            errs.append(f"stage {sid}: replicas must be a non-empty list of {{device, config?}}")
+            continue
+        for r in reps:
+            if not isinstance(r, dict) or r.get("device") not in DEVICES:
+                errs.append(f"stage {sid}: replica {r!r} needs device CPU, GPU or NPU")
+            elif set(r) - {"device", "config", "static_seq"}:
+                errs.append(f"stage {sid}: replica keys are device, config and static_seq")
+            elif r.get("static_seq") is not None and (not isinstance(r["static_seq"], list) or not r["static_seq"]
+                                                      or not all(isinstance(t, int) and t > 0 for t in r["static_seq"])):
+                errs.append(f"stage {sid}: static_seq must be a list of token counts, e.g. [1, 256]")
+            elif r["device"] == "NPU" and not r.get("static_seq"):
+                errs.append(f"stage {sid}: NPU replicas need static_seq variants (e.g. [1, 256]) and a stateless "
+                            "stage (MLP units only)")
+        a = st.get("assign")
+        if a is not None and (not isinstance(a, list) or len(a) != len(reps) or
+                              not all(isinstance(x, int) and x >= 0 for x in a) or not any(a)):
+            errs.append(f"stage {sid}: assign must be one non-negative integer weight per replica")
+    for key in ("prefill_chunk",):
+        v = plan.get(key)
+        if v is not None and (not isinstance(v, int) or v <= 0):
+            errs.append(f"{key} must be a positive integer or null")
+    if layer_types is not None and not errs:
+        from hov import stages
+
+        try:
+            stages.stage_units(plan, layer_types)
+        except ValueError as e:
+            errs.append(str(e))
     return errs
 
 

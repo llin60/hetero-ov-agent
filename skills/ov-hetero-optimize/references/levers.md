@@ -16,7 +16,8 @@ mean the hand-off or a serial dependency dominates.
   0.98-1.13x decode gains on AMD for the same reason.
 - Concurrent streams as separate batch-1 requests are serialized on one GPU queue; on the
   baseline, 4 streams gave the same total tok/s as 1. Throughput gains need either a second
-  device serving some streams concurrently, or batching (a later milestone).
+  device serving some streams concurrently (split backend replicas: +16.6% with the CPU), or
+  batching streams into one request (not built yet).
 
 ## Levers expressible now (HETERO backend)
 
@@ -29,19 +30,33 @@ mean the hand-off or a serial dependency dominates.
 | `prefill_chunk` | long-prompt TTFT, memory pressure | measured on the whole-GPU plan: 2048 -> ttft@8192 +4.7% (A/B accept), decode@4 unchanged (guard ok), correct across chunk boundaries (`wiki/experience/copilot-prefill-chunk-tradeoff.md`); other sizes untested |
 | KV cache / inference precision | precision-bound stage | faster at a correctness cost: the check decides |
 
+## Levers of the split backend (`backend: split`)
+
+| Lever | When the evidence points to it | Measured so far |
+|---|---|---|
+| Replicate the whole model on a second device and split streams (`replicas`, `assign`) | decode@N, N >= 2, one device busy and another idle | GPU+CPU 1:1: decode@4 +16.6% (A/B accept); total capped by shared bandwidth |
+| `assign` weights (e.g. GPU 3 : CPU 1) | per-stream rates in the bench record are very uneven | untested |
+| CPU replica settings (`config`: threads, core type, precision) | CPU replica slow or hogging bandwidth | default 4 P-core threads; 16 threads slower |
+| Offload MLP units to the NPU (`static_seq` variants) with a pipelined prefill | long-prompt TTFT with the GPU at busy 1.0 | 1 MLP: correct, no gain; more MLPs and larger chunks untested; precision cost grows per MLP |
+| Prefill chunk size with `pipeline` | stages idle waiting in the trace | 256 costs the GPU 33%; 1024/2048 untested with NPU stages |
+| Pipeline cut point between devices | trace shows one stage much longer than the other | CPU stage slower than in HETERO; cause open |
+
+Read `hov bench --trace` timelines (ui.perfetto.dev) to see which stage replica is the critical
+path; `per_stream_tok_s` in decode records shows how streams on each replica fare.
+
 ## Techniques from the references (credit, not code)
 
 - **HeteroMosaic** (UIUC + AMD, Ryzen AI): splits each layer into stages (pre-attention, attention,
   post-attention), runs prefill as causally micro-batched chunks so chunk i+1 attends while
   chunk i runs its FFN, makes later chunks smaller (asymmetric micro-batching), and tunes
   per-stage device and split ratios from measured traces (critical-interval optimization).
-  Here: needs the split runtime (A4). With HETERO only, the transferable part is trace-driven
-  cut-point tuning.
+  Here: the split backend runs chunked prefill as a stage pipeline (`pipeline: true`) and
+  records traces for critical-path tuning; asymmetric chunk sizes are not supported yet.
 - **mllm / llm.npu** (Qualcomm): static-shape int8 linears on the NPU, attention and norms on the
   CPU, fixed-size prefill chunks so NPU graphs are compiled once and reused, and scheduling that
-  keeps the NPU (the critical path) busy. Here: NPU MLP blocks are correct and only ~2.6x
-  slower than GPU; offloading MLPs to the NPU in parallel with GPU attention needs the split
-  runtime (HETERO cannot interleave devices).
+  keeps the NPU (the critical path) busy. Here: NPU MLP stages with static variants are
+  supported by the split backend and correct; NPU MLP blocks are ~2.6x slower than GPU, so only
+  a share of the MLPs should go there, with chunks large enough to amortize the hand-offs.
 
 ## Self-improvement rules for the optimizer
 

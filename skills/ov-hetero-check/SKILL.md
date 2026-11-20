@@ -41,8 +41,10 @@ this one). If false, the round is `invalid`: write the verdict with the guard ev
 Open `round-<NN>/check-<plan>.json`. If it is missing, run
 `uv run hov check <plan> --session <session>` yourself.
 
-**Check**: note `passed`, `fusion_ok`, `engine.execution_devices`. If `passed` or `fusion_ok` is
-false, the decision is `reject` (A/B is still useful to explain the miss but not required).
+**Check**: note `passed`, `fusion_ok`, `engine.execution_devices`, and `coverage` (chunk
+boundaries are verified only if `max_chunks_in_one_prefill` > 1). For split plans `per_path` lists
+each replica path; the worst one sets `overall`. If `passed` or `fusion_ok` is false, the
+decision is `reject` (A/B is still useful to explain the miss but not required).
 
 ### 3. A/B against the incumbent, per target metric
 
