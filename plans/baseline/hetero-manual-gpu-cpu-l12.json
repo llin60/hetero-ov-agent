@@ -1,0 +1,1 @@
+{"schema": "plan.v1", "name": "hetero-manual-gpu-cpu-l12", "device": "HETERO:GPU,CPU", "affinity": {"default": "GPU", "rules": [{"select": ["L12-L23", "head"], "device": "CPU"}]}, "notes": "Manual HETERO pipeline split: GPU runs layers 0-11, CPU runs layers 12-23 and the head."}

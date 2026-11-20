@@ -1,0 +1,1 @@
+{"schema": "plan.v1", "name": "npu-static256", "device": "NPU", "static_seq": 256, "notes": "Whole model on the NPU with a static 256-token chunk (prefill only)."}

@@ -1,0 +1,1 @@
+{"schema": "plan.v1", "name": "hetero-gpu-cpu-auto", "device": "HETERO:GPU,CPU", "notes": "HETERO automatic affinity: ops go to the first device in the list that supports them."}

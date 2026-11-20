@@ -1,0 +1,33 @@
+hetero-ov-agent
+Copyright (c) 2026 The hetero-ov-agent Authors. Licensed under the MIT License (LICENSE).
+
+hov/stats.py, skills/SKILL_TEMPLATE.md, tools/check_agent_files.py and docs/agent-files.md are
+adapted from kernel-harness (MIT, same authors), which adapted them from Evolving Infra,
+https://github.com/mit-han-lab/EvolvingInfra, commit 2165acd764d6b915bace5c2ca3dd281a2fa9726a
+(evolving_infra/planner/policy/split_policy.py, skills/SKILL_TEMPLATE.md,
+tools/check_agent_files.py, docs/contributing/agent-instructions.md), used under the MIT License:
+
+  Copyright (c) 2026 The evolving-infra Authors
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+Techniques described in skills and wiki notes are credited to their sources there and are not
+copied code: HeteroMosaic (https://github.com/UIUC-ChenLab/heteroMosaic), mllm / llm.npu
+(https://github.com/UbiquitousLearning/mllm), AI-Infra-Auto-Driven-SKILLS (skill and evidence
+conventions) and humanize (executor/reviewer loop conventions).

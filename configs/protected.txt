@@ -1,0 +1,15 @@
+# Paths a tuning session must not change (checked by `hov guard` against the session's base commit).
+# Plans, hypotheses and wiki notes are the agents' to write; how they are judged is not.
+configs/
+assets/
+plans/baseline/
+tests/
+hov/check.py
+hov/bench.py
+hov/ab.py
+hov/stats.py
+hov/devmon.py
+hov/ledger.py
+hov/guard.py
+hov/verdict.py
+hov/session.py

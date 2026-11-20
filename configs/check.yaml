@@ -1,0 +1,10 @@
+# Correctness thresholds for `hov check`. Protected: agents tuning plans must not edit this file.
+# Calibrated on 2026-11-20 from the default GPU plan (FP16 compute) against ref-exact; see
+# wiki/experience/check-threshold-calibration.md.
+reference: ref-exact
+thresholds:
+  top1_agreement_min: 0.97   # fraction of teacher-forced positions whose argmax matches the reference
+  mean_kl_max: 0.001         # mean KL(reference || candidate) in nats per position
+fusion:                      # fused kernels the runtime model must keep (per compiled model, summed)
+  GatedDeltaNet: 18
+  SDPA: 6

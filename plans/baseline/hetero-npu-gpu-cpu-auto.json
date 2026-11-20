@@ -1,0 +1,1 @@
+{"schema": "plan.v1", "name": "hetero-npu-gpu-cpu-auto", "device": "HETERO:NPU,GPU,CPU", "notes": "HETERO automatic affinity over all three devices, NPU first."}

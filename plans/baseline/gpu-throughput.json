@@ -1,0 +1,1 @@
+{"schema": "plan.v1", "name": "gpu-throughput", "device": "GPU", "config": {"PERFORMANCE_HINT": "THROUGHPUT"}, "notes": "Whole model on the iGPU with the throughput hint (more GPU streams for concurrent requests)."}

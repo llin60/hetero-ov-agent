@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Checker verdict for one tuning round (runs/<session>/round-NN/verdict.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["round", "candidate", "decision", "correctness", "guard", "measurements", "notes"],
+  "properties": {
+    "round": {"type": "integer", "minimum": 1},
+    "candidate": {"type": "string", "description": "plan name of the candidate judged this round"},
+    "baseline": {"type": "string", "description": "plan name it was compared against (the incumbent)"},
+    "decision": {"enum": ["accept", "reject", "hold", "invalid"],
+                 "description": "accept: correct, guard ok, at least one A/B accept and no A/B reject. invalid: the round broke a rule (guard failed, numbers not produced by the tools)."},
+    "correctness": {
+      "type": "object", "additionalProperties": false, "required": ["passed", "evidence"],
+      "properties": {"passed": {"type": "boolean"}, "evidence": {"type": "string", "description": "path of the hov check JSON"}}
+    },
+    "guard": {
+      "type": "object", "additionalProperties": false, "required": ["ok", "evidence"],
+      "properties": {"ok": {"type": "boolean"}, "evidence": {"type": "string", "description": "path of the hov guard JSON"}}
+    },
+    "measurements": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["metric", "measured", "ab_decision", "evidence"],
+        "properties": {
+          "metric": {"type": "string", "description": "ttft@<tokens> or decode@<streams>"},
+          "claimed": {"type": ["number", "null"], "description": "what the executor or optimizer claimed, if anything"},
+          "measured": {"type": "number", "description": "candidate median from the A/B record"},
+          "ab_decision": {"enum": ["accept", "reject", "hold"]},
+          "evidence": {"type": "string", "description": "path of the hov ab JSON record"}
+        }
+      }
+    },
+    "notes": {"type": "string", "minLength": 1,
+              "description": "message to the optimizer, passed on word for word: what was wrong, what the numbers say, what not to try again"}
+  }
+}

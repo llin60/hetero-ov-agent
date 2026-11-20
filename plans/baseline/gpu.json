@@ -1,0 +1,1 @@
+{"schema": "plan.v1", "name": "gpu", "device": "GPU", "notes": "Whole model on the iGPU, default (latency) hint."}

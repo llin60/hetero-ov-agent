@@ -1,0 +1,1 @@
+{"schema": "plan.v1", "name": "cpu", "device": "CPU", "notes": "Whole model on the CPU, default precision (f32 compute on this CPU: no AMX/AVX512-FP16)."}

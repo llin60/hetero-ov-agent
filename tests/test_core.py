@@ -1,0 +1,90 @@
+"""Tests that need no model or device."""
+
+import json
+
+import pytest
+
+from hov import ledger, plan, units, verdict
+from hov.stats import paired_decision
+
+LT = ["linear_attention"] * 3 + ["full_attention"]
+LT24 = LT * 6
+
+
+def test_paired_decision_accepts_consistent_gain_and_holds_noise():
+    assert paired_decision([10, 10.2, 9.9, 10.1], [9, 9.1, 8.9, 9.0]).action == "accept"
+    assert paired_decision([10, 10, 10, 10], [10.5, 9.5, 10.4, 9.6]).action == "hold"
+    assert paired_decision([10, 11, 10, 11], [9, 9.9, 9.1, 10], lower_is_better=False).action == "reject"
+
+
+def test_selectors():
+    assert units.select("L3", LT24) == {"L3.mixer", "L3.mlp"}
+    assert len(units.select("L0-L11", LT24)) == 24
+    assert units.select("L0-L1.mlp", LT24) == {"L0.mlp", "L1.mlp"}
+    assert units.select("mixers:full", LT24) == {f"L{i}.mixer" for i in (3, 7, 11, 15, 19, 23)}
+    with pytest.raises(ValueError):
+        units.select("L30", LT24)
+
+
+def test_unit_of_name():
+    base = "__module.model.model.language_model.layers.7"
+    assert units.unit_of_name(base + ".self_attn.q_proj/ov_ext::linear/MatMul") == "L7.mixer"
+    assert units.unit_of_name(base + "/aten::add/Add") == "L7.mixer"
+    assert units.unit_of_name(base + "/aten::add/Add_1") == "L7.mlp"
+    assert units.unit_of_name(base + ".post_attention_layernorm/aten::mul/Multiply") == "L7.mlp"
+    assert units.unit_of_name("__module.model.lm_head/ov_ext::linear/MatMul") == "head"
+    assert units.unit_of_name("Loop_1214") is None
+
+
+def _plan(**kw):
+    return plan.normalize({"schema": "plan.v1", "name": "t", **kw})
+
+
+def test_plan_validation():
+    assert plan.fatal(plan.validate(_plan(device="GPU"), LT24)) == []
+    assert plan.fatal(plan.validate(_plan(device="TPU"), LT24))
+    bad_aff = _plan(device="GPU", affinity={"default": "GPU", "rules": []})
+    assert any("HETERO" in e for e in plan.validate(bad_aff, LT24))
+    ok = _plan(device="HETERO:GPU,CPU", affinity={"default": "GPU", "rules": [{"select": ["L12-L23", "head"],
+                                                                                  "device": "CPU"}]})
+    assert plan.validate(ok, LT24) == []
+    assert [d for d, _ in plan.segments(ok, LT24)] == ["GPU", "CPU"]
+    twice = _plan(device="HETERO:GPU,CPU", affinity={"default": "GPU", "rules": [{"select": "L12.mlp", "device": "CPU"}]})
+    errs = plan.validate(twice, LT24)
+    assert errs and all(e.startswith("warning:") for e in errs)
+
+
+def test_prelude_follows_first_layer():
+    p = _plan(device="HETERO:GPU,CPU", affinity={"default": "CPU", "rules": [{"select": "L0-L11", "device": "GPU"}]})
+    assert plan.unit_devices(p, LT24)["prelude"] == "GPU"
+
+
+def test_ledger_chain_detects_edits(tmp_path):
+    ledger.append(tmp_path, "note", text="a")
+    ledger.append(tmp_path, "measure", plan="p", results=[{"metric": "ttft@512", "median_ms": 100.0}])
+    assert ledger.verify(tmp_path) == []
+    lines = (tmp_path / "ledger.jsonl").read_text().splitlines()
+    row = json.loads(lines[1])
+    row["results"][0]["median_ms"] = 50.0
+    (tmp_path / "ledger.jsonl").write_text(lines[0] + "\n" + json.dumps(row) + "\n")
+    assert ledger.verify(tmp_path)
+
+
+def test_verdict_cross_checks_evidence(tmp_path):
+    (tmp_path / "check.json").write_text(json.dumps({"plan": "cand", "passed": True}))
+    (tmp_path / "guard.json").write_text(json.dumps({"ok": True}))
+    (tmp_path / "ab.json").write_text(json.dumps({"metric": "ttft@2048", "candidate": {"plan": "cand"},
+                                                  "decision": {"action": "hold", "candidate_median": 400.0}}))
+    v = {"round": 1, "candidate": "cand", "decision": "accept",
+         "correctness": {"passed": True, "evidence": "check.json"}, "guard": {"ok": True, "evidence": "guard.json"},
+         "measurements": [{"metric": "ttft@2048", "claimed": 300, "measured": 400.0, "ab_decision": "hold",
+                           "evidence": "ab.json"}], "notes": "x"}
+    f = tmp_path / "verdict.json"
+    f.write_text(json.dumps(v))
+    assert any("accept needs" in e for e in verdict.validate(f))
+    v["decision"] = "hold"
+    f.write_text(json.dumps(v))
+    assert verdict.validate(f) == []
+    v["measurements"][0]["measured"] = 300.0
+    f.write_text(json.dumps(v))
+    assert any("candidate median" in e for e in verdict.validate(f))

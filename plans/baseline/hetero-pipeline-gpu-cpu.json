@@ -1,0 +1,1 @@
+{"schema": "plan.v1", "name": "hetero-pipeline-gpu-cpu", "device": "HETERO:GPU,CPU", "config": {"MODEL_DISTRIBUTION_POLICY": "PIPELINE_PARALLEL"}, "notes": "HETERO pipeline-parallel distribution (splits by device memory, not speed)."}
