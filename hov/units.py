@@ -67,7 +67,7 @@ def assign_units(model: ov.Model) -> dict[str, str]:
                             for out in op.outputs() for c in out.get_target_inputs()
                             if c.get_node().get_friendly_name() in unit)
             if votes:
-                unit[name] = votes.most_common(1)[0][0]
+                unit[name] = _pick(votes)
                 changed = True
         for op in nodes:  # sinks and other ops without consumers inherit from producers
             name = op.get_friendly_name()
@@ -76,7 +76,7 @@ def assign_units(model: ov.Model) -> dict[str, str]:
             votes = Counter(unit[i.get_source_output().get_node().get_friendly_name()] for i in op.inputs()
                             if i.get_source_output().get_node().get_friendly_name() in unit)
             if votes:
-                unit[name] = votes.most_common(1)[0][0]
+                unit[name] = _pick(votes)
                 changed = True
         if not changed:
             break
@@ -84,6 +84,22 @@ def assign_units(model: ov.Model) -> dict[str, str]:
         unit.setdefault(op.get_friendly_name(), "prelude")
     _pair_states(model, unit)
     return unit
+
+
+def _rank(u: str) -> tuple[int, int]:
+    m = re.match(r"L(\d+)\.(mixer|mlp)$", u)
+    if m:
+        return (0, 2 * int(m.group(1)) + (m.group(2) == "mlp"))
+    return (1, 0) if u == "prelude" else (0, 10**6)  # head after every layer, prelude last resort
+
+
+def _pick(votes: Counter) -> str:
+    """Most votes; ties go to a layer unit over the prelude, then to the earliest unit.
+
+    Consumer sets come back in no fixed order, so ties must not depend on iteration order: the
+    beam-gathered key.0 state feeds both layer 3 and the prelude mask, and it must land in L3.
+    """
+    return min(votes.items(), key=lambda kv: (-kv[1], _rank(kv[0])))[0]
 
 
 def _pair_states(model: ov.Model, unit: dict[str, str]) -> None:

@@ -344,6 +344,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if getattr(args, "session", None) and args.cmd != "session":
+        from hov import session
+
+        args.session = str(session.resolve(args.session))  # every module gets the directory
     if getattr(args, "cmd", None) == "ledger" and args.action == "mark":
         missing = [k for k in ("plan", "status", "reason") if not getattr(args, k)]
         if missing:

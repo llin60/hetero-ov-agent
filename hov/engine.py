@@ -22,13 +22,14 @@ FUSION_KEYS = {"gateddeltanet": "GatedDeltaNet", "scaleddotproductattention": "S
                "tensoriterator": "TensorIterator", "loop": "Loop"}
 
 
-def build_model(plan: dict, bundle: Bundle) -> tuple[ov.Model, dict | None]:
-    """Read, reshape and place the model. Returns the model and placement details (or None)."""
-    model = bundle.read_lm()
-    # Streams are batch 1, so batch is fixed for every plan; NPU subgraphs also need it static.
-    t, h = plan.get("static_seq") or -1, bundle.hidden_size
-    model.reshape({"inputs_embeds": ov.PartialShape([1, t, h]), "attention_mask": ov.PartialShape([1, -1]),
-                   "position_ids": ov.PartialShape([4, 1, t]), "beam_idx": ov.PartialShape([1])})
+def fix_shapes(model: ov.Model, seq: int, hidden: int) -> None:
+    """Batch 1 (and a fixed sequence length if seq > 0) for inputs and state variables.
+
+    NPU subgraphs need static shapes. Only plans that use the NPU or `static_seq` get this:
+    with the GPU THROUGHPUT hint a fixed-batch state no longer matches its initializer.
+    """
+    model.reshape({"inputs_embeds": ov.PartialShape([1, seq, hidden]), "attention_mask": ov.PartialShape([1, -1]),
+                   "position_ids": ov.PartialShape([4, 1, seq]), "beam_idx": ov.PartialShape([1])})
     for var in model.get_variables():  # state shapes do not follow reshape; fix their batch too
         info = var.get_info()
         shape = info.data_shape
@@ -36,6 +37,13 @@ def build_model(plan: dict, bundle: Bundle) -> tuple[ov.Model, dict | None]:
             info.data_shape = ov.PartialShape([1] + [shape[i] for i in range(1, shape.rank.get_length())])
             var.update(info)
     model.validate_nodes_and_infer_types()
+
+
+def build_model(plan: dict, bundle: Bundle) -> tuple[ov.Model, dict | None]:
+    """Read, reshape and place the model. Returns the model and placement details (or None)."""
+    model = bundle.read_lm()
+    if "NPU" in plan["device"] or plan.get("static_seq"):
+        fix_shapes(model, plan.get("static_seq") or -1, bundle.hidden_size)
     if not plan.get("affinity"):
         return model, None
     lt = bundle.layer_types

@@ -29,8 +29,11 @@ HYPOTHESIS = """# Round {n} hypothesis
 
 
 def resolve(session: str | Path) -> Path:
+    """A session name (runs/<name>) or a directory that holds state.json."""
     p = Path(session)
-    return p if p.is_dir() else paths.runs_dir() / str(session)
+    if (p / "state.json").exists() and (p.is_absolute() or len(p.parts) > 1):
+        return p.resolve()
+    return paths.runs_dir() / str(session)
 
 
 def state(session: str | Path) -> dict:
