@@ -39,8 +39,10 @@ uv run hov ledger show <session>
 
 Read the last round's `verdict.json` notes first, then the wiki notes that match the idea.
 
-**Check**: you can name the incumbent, its numbers on the target metrics (with record paths), and
-the last verdict's decision. If the last round has no verdict, finish that round first.
+**Check**: you can name the incumbent, its numbers on the target metrics (with record paths in
+this session: round 0 or an accepting round), and the last verdict's decision. If the incumbent
+has no records in this session, run step 4 of `ov-hetero-preflight` first; if the last round has
+no verdict, finish that round first.
 
 ### 2. Choose one hypothesis
 
@@ -53,7 +55,9 @@ Do not repeat a rejected change unless something it depended on has changed.
 uv run hov round new <session>
 ```
 
-Fill `round-<NN>/hypothesis.md`: one change, target metrics, expected effect and why, risk.
+Fill `round-<NN>/hypothesis.md`: one change, one primary metric, the guard metrics (the other
+objective metrics), expected effect and why, evidence, what is ruled out, risk. With several
+objectives, alternate the primary metric across rounds rather than changing two things at once.
 
 **Check**: the hypothesis cites at least one record path or wiki note as evidence.
 

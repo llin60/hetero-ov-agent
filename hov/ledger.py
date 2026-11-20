@@ -75,7 +75,7 @@ def table(session_dir: str | Path) -> list[dict]:
         name = r.get("plan")
         if not name:
             continue
-        e = out.setdefault(name, {"plan": name, "status": "candidate", "metrics": {}, "rounds": set()})
+        e = out.setdefault(name, {"plan": name, "status": "candidate", "metrics": {}, "ab": {}, "rounds": set()})
         if r.get("round") is not None:
             e["rounds"].add(r["round"])
         if r["kind"] == "measure":
@@ -89,6 +89,8 @@ def table(session_dir: str | Path) -> list[dict]:
         elif r["kind"] == "check":
             e["correct"] = r.get("passed")
             e["fusion_ok"] = r.get("fusion_ok")
+        elif r["kind"] == "ab":
+            e["ab"][r["metric"]] = f"{r['action']} {r['mean_gain'] * 100:+.1f}% vs {r['baseline']}"
         elif r["kind"] == "mark":
             e["status"] = r["status"]
             e["reason"] = r["reason"]
@@ -100,12 +102,14 @@ def table(session_dir: str | Path) -> list[dict]:
 def render(session_dir: str | Path) -> str:
     t = table(session_dir)
     metrics = sorted({m for e in t for m in e["metrics"]}, key=lambda m: (m.split("@")[0], int(m.split("@")[1])))
-    head = ["plan", "status", "correct"] + metrics
+    head = ["plan", "status", "correct"] + [f"{m} (bench)" for m in metrics] + ["A/B vs incumbent"]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for e in t:
         vals = [e["plan"], e["status"], {True: "yes", False: "NO", None: "-"}[e.get("correct")]]
         vals += [f"{e['metrics'][m]:g}" if m in e["metrics"] else "-" for m in metrics]
+        vals.append("; ".join(f"{m}: {v}" for m, v in e["ab"].items()) or "-")
         lines.append("| " + " | ".join(vals) + " |")
-    units = "ttft@N: median ms to first token for an N-token prompt (lower is better); " \
-            "decode@N: total tok/s over N concurrent streams (higher is better)."
+    units = ("Bench columns are single `hov bench` medians (ttft@N: ms to first token for an N-token prompt, "
+             "lower is better; decode@N: total tok/s over N concurrent streams, higher is better). They order "
+             "candidates; only the A/B column (paired slices, 2 SE) supports a speedup claim.")
     return "\n".join(lines) + "\n\n" + units + "\n"

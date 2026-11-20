@@ -5,14 +5,14 @@ description: Turn a round's hypothesis into one valid plan file (device placemen
 
 # Write the plan for a hypothesis
 
-Produces `runs/<session>/plans/<name>.json`, validated, with `parent` set to the incumbent.
+Produces `runs/<session>/plans/rNN-<slug>.json`, validated, with `parent` set to the incumbent.
 Needs `round-NN/hypothesis.md` from the optimizer.
 
 ## Scope
 
 - **Reads**: `runs/<session>/`: hypothesis, incumbent plan, ledger; `docs/plan-format.md`;
   `wiki/pitfalls/`; [references/placement-rules.md](references/placement-rules.md).
-- **Writes**: `runs/<session>/plans/<name>.json`. Anything else is out of scope: stop and say why.
+- **Writes**: `runs/<session>/plans/rNN-<slug>.json`. Anything else is out of scope: stop and say why.
 - **Never changes**: `plans/baseline/`, `configs/`, `hov/`: a plan is data, not a code change.
 - **Outside the repository**: none (validation compiles nothing).
 
@@ -47,11 +47,15 @@ optimizer with the rule and its wiki note instead of writing the plan.
 
 ### 3. Write the plan
 
-Copy the incumbent plan, set a new `name`, `parent` (incumbent's name) and a `notes` line that
-restates the hypothesis, then make the change. Save it as `runs/<session>/plans/<name>.json`.
+Copy the incumbent plan, set a new `name` of the form `rNN-<slug>` (round number, short slug), set
+`parent` to `incumbent_plan_name` from `hov session status`, write a `notes` line that restates
+the hypothesis, then make the change. Save it as `runs/<session>/plans/rNN-<slug>.json`.
 
-**Check**: `diff` between the incumbent and the new plan shows only `name`, `parent`, `notes` and
-the stated change.
+```bash
+uv run hov plan diff <incumbent plan file> runs/<session>/plans/rNN-<slug>.json
+```
+
+**Check**: `changes_besides_name_notes_parent` lists only the keys the stated change touches.
 
 ### 4. Validate
 
@@ -59,8 +63,9 @@ the stated change.
 uv run hov plan validate runs/<session>/plans/<name>.json
 ```
 
-**Check**: `valid: true`; `segments` shows each device once (a segment warning means HETERO will
-fail to compile it: fix the placement or hand back to the optimizer).
+**Check**: `valid: true` with no warnings. For HETERO plans `segments` shows each device once (a
+segment warning means HETERO will fail to compile it: fix the placement or hand back to the
+optimizer); for single-device plans `segments` is null, which passes.
 
 ## Returns
 

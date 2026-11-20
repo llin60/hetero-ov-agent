@@ -21,10 +21,13 @@ HYPOTHESIS = """# Round {n} hypothesis
 
 - **Incumbent**: {incumbent}
 - **Change** (one thing): <what differs from the incumbent plan>
-- **Target metric(s)**: <ttft@N / decode@N>
-- **Expected effect**: <direction and rough size, and why: cite a measurement, a ledger row or a wiki note>
+- **Primary metric**: <the one metric this change should improve, e.g. decode@4>
+- **Guard metrics**: <metrics that must not regress, e.g. ttft@8192, ttft@2048>
+- **Expected effect**: <direction and rough size of the primary metric, and why>
+- **Evidence**: <record paths, ledger rows or wiki notes the expectation rests on>
+- **Ruled out**: <what earlier verdicts or rules exclude, and why this change is different>
 - **Risk**: <correctness or fusion risk, compile risk>
-- **Candidate plan**: runs/{session}/plans/<name>.json
+- **Candidate plan**: runs/{session}/plans/r{n:02d}-<slug>.json
 """
 
 

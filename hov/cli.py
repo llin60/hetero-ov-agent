@@ -80,6 +80,9 @@ def cmd_plan_validate(args) -> int:
             segs = planmod.segments(pl, Bundle(pl["model"]).layer_types) if pl.get("affinity") else None
         except (planmod.PlanError, FileNotFoundError, ValueError) as e:
             errs, segs = [str(e)], None
+        base_names = {Path(f).stem for f in (paths.root() / "plans" / "baseline").glob("*.json")}
+        if "plans/baseline/" not in str(Path(p).resolve()) and Path(p).stem in base_names:
+            errs.append(f"warning: name {Path(p).stem!r} is a baseline plan's name; use rNN-<slug> for session plans")
         fatal = planmod.fatal(errs)
         bad += bool(fatal)
         out.append({"plan": p, "valid": not fatal, "problems": errs,
@@ -87,6 +90,19 @@ def cmd_plan_validate(args) -> int:
                     if segs else None})
     _print(out)
     return 1 if bad else 0
+
+
+def cmd_plan_diff(args) -> int:
+    from hov import plan as planmod
+
+    a, b = planmod.load(args.a), planmod.load(args.b)
+    keys = sorted((set(a) | set(b)) - {"_path"})
+    changed = {k: {"a": a.get(k), "b": b.get(k)} for k in keys if a.get(k) != b.get(k)}
+    meta = {"name", "notes", "parent"}
+    _print({"a": args.a, "b": args.b, "changed": changed,
+            "changes_besides_name_notes_parent": sorted(set(changed) - meta),
+            "same_configuration": planmod.plan_hash(a) == planmod.plan_hash(b)})
+    return 0
 
 
 def cmd_run(args) -> int:
@@ -177,8 +193,9 @@ def cmd_guard(args) -> int:
     res = guard.check(args.session)
     d = _artifact_dir(args)
     if d:
-        (d / "guard.json").write_text(json.dumps(res, indent=1))
-        res["record"] = str(d / "guard.json")
+        f = d / f"guard-{time.strftime('%Y%m%dT%H%M%S')}.json"  # never overwrite cited evidence
+        f.write_text(json.dumps(res, indent=1))
+        res["record"] = str(f)
     _print(res)
     return 0 if res["ok"] else 1
 
@@ -223,7 +240,14 @@ def cmd_session(args) -> int:
         _print({"session": str(d), "state": session.state(d)})
         return 0
     st = session.state(args.name)
-    _print({"state": st, "table": ledger.table(args.name)})
+    out = {"state": st}
+    if st.get("incumbent"):
+        from hov import plan as planmod
+
+        inc = planmod.load(st["incumbent"])
+        out["incumbent_plan_name"] = inc["name"]
+    out["table"] = ledger.table(args.name)
+    _print(out)
     return 0
 
 
@@ -266,6 +290,10 @@ def build_parser() -> argparse.ArgumentParser:
     pv = psub.add_parser("validate", help="check plan files and show their device segments")
     pv.add_argument("plans", nargs="+")
     pv.set_defaults(fn=cmd_plan_validate)
+    pd = psub.add_parser("diff", help="key-level difference between two plans (a = incumbent, b = candidate)")
+    pd.add_argument("a")
+    pd.add_argument("b")
+    pd.set_defaults(fn=cmd_plan_diff)
 
     p = sub.add_parser("run", help="generate text with a plan (smoke test)")
     p.add_argument("plan")

@@ -11,11 +11,12 @@ present and idle and the tools work.
 ## Scope
 
 - **Reads**: `AGENTS.md`, `docs/protocol.md`, `wiki/pitfalls/`: rules and known failures.
-- **Writes**: `runs/<session>/`: `runs/<session>/state.json`, `runs/<session>/env.json` (through `hov session new`). Anything
+- **Writes**: `runs/<session>/`: `runs/<session>/state.json`, `runs/<session>/env.json` (through
+  `hov session new`), the incumbent's round-0 check and bench records. Anything
   else is out of scope: stop and say why.
 - **Never changes**: `configs/`, `assets/`, `plans/baseline/`, `hov/`: how plans are judged.
-- **Outside the repository**: none. Never stop another workload on the GPU or NPU; report it and
-  ask the owner.
+- **Outside the repository**: a few minutes of device time for the round-0 measurement. Never stop
+  another workload on the GPU or NPU; report it and ask the owner.
 
 ## Inputs
 
@@ -54,6 +55,16 @@ uv run hov session new <session> --rounds <N> --incumbent <plan file>
 
 **Check**: the printed `state.base_commit` equals `git rev-parse HEAD`, and
 `runs/<session>/env.json` exists.
+
+### 4. Measure the incumbent in this session (round 0)
+
+```bash
+uv run hov check <plan file> --session <session>
+uv run hov bench <plan file> --session <session>
+```
+
+**Check**: `uv run hov ledger show <session>` has a row for the incumbent with `correct = yes` and
+bench numbers. Later rounds cite these records, not records from other sessions.
 
 ## Returns
 

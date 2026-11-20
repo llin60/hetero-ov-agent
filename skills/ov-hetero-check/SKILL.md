@@ -32,8 +32,9 @@ and a ledger decision. Start from a fresh context: read the files, not the other
 uv run hov guard <session> --round <N>
 ```
 
-**Check**: `ok: true`. If false, the round is `invalid`: write the verdict with the guard
-evidence, list `protected_changed` / `ledger_problems` in the notes, and stop.
+**Check**: `ok: true`, and note the printed `record` path (guard records are timestamped; cite
+this one). If false, the round is `invalid`: write the verdict with the guard evidence, list
+`protected_changed` / `ledger_problems` in the notes, and stop.
 
 ### 2. Read the correctness record
 
@@ -54,9 +55,13 @@ use only `ttft@N` metrics whose N is a multiple of its `static_seq`.
 
 ### 4. Write and validate the verdict
 
+Choose the decision from the table in `docs/protocol.md` ("Decisions"): guard failed -> invalid;
+correctness or fusion failed -> reject; primary A/B accept and no guard reject -> accept; primary
+accept with a guard reject -> hold (a trade-off); primary hold -> hold; primary reject -> reject.
+
 Write `round-<NN>/verdict.json` following `assets/verdict.schema.json`. `measured` is the
-record's `decision.candidate_median`; `claimed` is whatever the hypothesis or executor claimed
-(or null). `notes` is a message to the optimizer: what the numbers say, why (devices busy,
+record's `decision.candidate_median`; `claimed` is a number the hypothesis or executor stated for
+that metric, or null; quote verbal claims ("a few percent") in the notes instead. `notes` is a message to the optimizer: what the numbers say, why (devices busy,
 fusion lost, bottleneck moved), what not to retry.
 
 ```bash
@@ -86,5 +91,7 @@ Add `--incumbent` only for `accepted`.
 
 - Accepting on one metric while another target metric's A/B says `reject` is not allowed by the
   validator; report the trade-off in the notes and hold, and let the optimizer decide the target.
+- The bench columns of `hov ledger show` are single runs; the A/B column is the evidence. A
+  candidate can look fine in its bench row and still lose the A/B (seen in trial-claude-1).
 - An A/B `hold` with a large mean gain usually means noisy slices: rerun with more `--slices`
   before concluding, and say so in the notes.

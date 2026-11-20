@@ -2,9 +2,10 @@
 
 How to read a benchmark record before choosing: `ttft[].busy` and `decode[].busy` give
 system-wide busy fractions per device over the measurement window (gpu, npu, cpu); `tpot_*`
-and `tok_s` give per-step latency and aggregate throughput. A device at ~1.0 while the others
-idle is the bottleneck; two devices both well below 1.0 in a pipeline mean the hand-off or a
-serial dependency dominates.
+and `tok_s` give per-step latency and aggregate throughput. Busy means the engine was occupied,
+not that its compute or bandwidth was saturated: a bandwidth-bound GPU decode reads 1.0. A device
+at ~1.0 while the others idle is where time goes; two devices both well below 1.0 in a pipeline
+mean the hand-off or a serial dependency dominates.
 
 ## Physical facts that bound every lever
 
@@ -23,7 +24,7 @@ serial dependency dominates.
 |---|---|---|
 | Move the GPU/CPU cut point | pipeline plan with one device idle much of the window | balances stages for concurrent requests; single-stream latency rises with CPU share |
 | Head placement | decode TPOT dominated by the head on the slower device | head on GPU avoids ~17 ms/token CPU head cost |
-| GPU `PERFORMANCE_HINT=THROUGHPUT` / `NUM_STREAMS` | decode@N with N>1 shows GPU busy < 1.0 | more overlap of concurrent requests |
+| GPU `PERFORMANCE_HINT=THROUGHPUT` / `NUM_STREAMS` | decode@N with N>1 is no faster than decode@1 | measured on the whole-GPU plan: decode@4 +3.0% (A/B accept) but ttft@8192 -4.3% (A/B reject), so a trade-off (trial-claude-1 round 1) |
 | CPU threads / core type | CPU segment is the bottleneck | P-cores only may cut latency; more threads may help prefill |
 | `prefill_chunk` | long-prompt TTFT, memory pressure | changes kernel shapes; can help or hurt; measure |
 | KV cache / inference precision | precision-bound stage | faster at a correctness cost: the check decides |

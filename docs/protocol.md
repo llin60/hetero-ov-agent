@@ -19,21 +19,28 @@ runs/<session>/
   ledger.jsonl       every check/bench/ab/mark, hash-chained (never edit)
   plans/<name>.json  candidate plans
   round-NN/
-    hypothesis.md    optimizer: the one change, target metric, expected effect, evidence, risk
+    hypothesis.md    optimizer: the one change, primary and guard metrics, expected effect, evidence, risk
     check-<plan>.json   executor: hov check --session
     bench-<plan>.json   executor: hov bench --session
     ab-*.json        checker: hov ab --session (incumbent vs candidate, per target metric)
-    guard.json       checker: hov guard
+    guard-<ts>.json  checker: hov guard (timestamped; cite the one you ran)
     verdict.json     checker: assets/verdict.schema.json, validated by hov verdict validate
   report.md          hov report, at the end
 ```
+
+## Round 0: the incumbent in this session
+
+Right after `hov session new`, measure the incumbent inside the session so every later
+comparison has records of its own: `uv run hov check <incumbent> --session <s>` and
+`uv run hov bench <incumbent> --session <s>` (records land in `runs/<session>/`).
 
 ## One round
 
 1. **Optimizer**: `uv run hov round new <session>`, then fill `round-NN/hypothesis.md`. One
    change relative to the incumbent; cite the evidence (a ledger row, a record, a wiki note).
-2. **Partitioner**: write `runs/<session>/plans/<name>.json` with `parent` set to the incumbent's
-   name; `uv run hov plan validate` must report it valid with no segment warning.
+2. **Partitioner**: write `runs/<session>/plans/rNN-<slug>.json` with `parent` set to the
+   incumbent's plan name (`incumbent_plan_name` in `hov session status`); `uv run hov plan validate`
+   must report it valid with no warning; `uv run hov plan diff <incumbent> <plan>` shows the change.
 3. **Executor**: `uv run hov check <plan> --session <s>` then
    `uv run hov bench <plan> --session <s> --ttft ... --decode ...`. A failure is a result:
    report the error record; do not change the plan (that is the partitioner's job).
@@ -45,6 +52,20 @@ runs/<session>/
      `uv run hov ledger mark <s> --plan <name> --status accepted|rejected|held|invalid --reason ... --evidence <records>`
      adding `--incumbent <plan file>` when accepted.
 5. Back to the optimizer, which reads the verdict notes before anything else.
+
+## Decisions
+
+Each round has one **primary metric** (what the change should improve) and **guard metrics**
+(must not regress); the checker A/B-tests all of them against the incumbent.
+
+| Situation | Decision |
+|---|---|
+| guard failed | invalid |
+| correctness or fusion check failed | reject |
+| primary A/B accept, no guard A/B reject | accept |
+| primary A/B accept, a guard A/B reject (a trade-off) | hold: the notes describe the trade-off; the optimizer decides |
+| primary A/B hold, nothing rejected | hold |
+| primary A/B reject | reject |
 
 ## Rules
 

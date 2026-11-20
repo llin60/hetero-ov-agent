@@ -10,7 +10,8 @@ Needs a validated plan from the partitioner.
 
 ## Scope
 
-- **Reads**: `runs/<session>/`: the plan, `runs/<session>/state.json`; `docs/protocol.md`.
+- **Reads**: `runs/<session>/`: the plan, `runs/<session>/round-<NN>/hypothesis.md`, `runs/<session>/state.json`;
+  `docs/protocol.md`.
 - **Writes**: `runs/<session>/round-<NN>/`: records written by `hov check` / `hov bench`. Anything
   else is out of scope: stop and say why.
 - **Never changes**: the plan file, `plans/baseline/`, `configs/`, `assets/`, `hov/`: if the plan
@@ -21,7 +22,9 @@ Needs a validated plan from the partitioner.
 ## Inputs
 
 - Session, round and plan path: from the partitioner's hand-off.
-- Target metrics: from `hypothesis.md` (default `--ttft 512,2048,8192 --decode 1,4`).
+- Metrics: the primary and guard metrics in `hypothesis.md` (e.g. primary `decode@4`, guards
+  `ttft@8192` -> `--ttft 8192 --decode 4`); if it names none, the default
+  `--ttft 512,2048,8192 --decode 1,4`.
 
 ## Steps
 
@@ -33,7 +36,8 @@ uv run hov run runs/<session>/plans/<name>.json --max-new 16
 
 **Check**: the output has `text` that reads as a sensible answer, and `engine.execution_devices`
 lists the devices the plan intends. An `error` here is the round's result: go to step 4.
-Skip this step for `static_seq` plans (they cannot generate).
+Skip this step for `static_seq` plans (they cannot generate). The smoke test is not recorded:
+report only whether it worked, not its timings.
 
 ### 2. Correctness
 
@@ -56,7 +60,8 @@ because devices were busy, wait and rerun; never pass `--no-quiet` in a tuning s
 ### 4. Hand off
 
 Report to the checker: the plan path, the record paths, `passed`/`fusion_ok`, and any `error`
-line verbatim. Do not summarize numbers as claims; the checker measures speedups itself.
+line verbatim. You may quote a value from a record next to its path; never compare it with
+another run or call it a speedup: the checker measures speedups itself with `hov ab`.
 
 **Check**: every number you mention is visible in a record you name.
 
