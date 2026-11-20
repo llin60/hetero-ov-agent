@@ -16,13 +16,23 @@ Each rule names its evidence. "fails" = does not compile or run; "wrong" = runs 
 
 | Placement | Result | Evidence |
 |---|---|---|
-| Whole model on GPU or CPU | works; fusions GatedDeltaNet=18, SDPA=6 kept | baseline session |
+| Whole model on GPU or CPU | works; fusions GatedDeltaNet=18, SDPA=6 kept | `wiki/experience/hetero-baseline-20261120.md` |
 | HETERO, each device one contiguous segment (e.g. GPU L0-11 -> CPU L12-23+head) | works, fusions kept, top-1 1.0 vs reference | `wiki/pitfalls/hetero-one-segment-per-device.md` |
 | HETERO, a device in two segments (GPU -> CPU -> GPU) | fails: "Model references undeclared parameters ... i64[1]" | same note |
-| HETERO automatic (`HETERO:GPU,CPU`, no affinity) | puts everything on the first device | baseline session |
+| HETERO automatic or PIPELINE_PARALLEL, GPU listed first | runs everything on the GPU (same numbers as GPU-only) | `wiki/experience/hetero-baseline-20261120.md` |
+| HETERO automatic with NPU first, or whole model on NPU with `static_seq` | fails: NPU compiler "to_shape was called on a dynamic shape" (mask and KV cache stay dynamic) | same note |
 | lm_head on NPU (GPU body) | fails: process killed (SIGFPE) during NPU compile | `wiki/pitfalls/npu-static-shapes-and-limits.md` |
 | GatedDeltaNet layer on NPU (static T=128) | wrong (rel. error 0.1) and 10x slower than GPU | `wiki/pitfalls/npu-static-shapes-and-limits.md` |
 | MLP block on NPU (static T=256) | correct (rel. error 4e-4); 4.5 ms vs GPU 1.7 ms vs CPU 43 ms | same note |
+
+## Measured device ratios (whole model, FP16/bf16 weights)
+
+| | GPU | CPU | ratio |
+|---|---|---|---|
+| ttft@8192 | 1.82 s | 98.0 s | CPU 54x slower |
+| decode@1 | 25.9 tok/s | 17.7 tok/s | CPU 1.46x slower |
+
+Source: `wiki/experience/hetero-baseline-20261120.md`.
 
 ## Levers available with the HETERO backend
 
