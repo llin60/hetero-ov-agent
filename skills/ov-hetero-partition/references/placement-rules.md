@@ -61,6 +61,8 @@ Source: `wiki/experience/hetero-baseline-20261120.md`.
 | 256-token prefill chunks on GPU (any plan) | GPU itself 33% slower than unchunked (ttft@8192 2.41 s vs 1.82 s) | same note |
 | GPU L0-11 -> CPU L12-23 pipelined, 1024-token chunks | correct; slower than the HETERO version (ttft@2048 8.6 s vs 5.6 s; CPU stage busy 0.25 vs 0.74), cause not yet known | same note |
 | NPU replica of a stage holding state (any mixer) | refused: `static_seq` needs a stateless stage | `hov/split.py` |
+| `decode_batch` 4 / 8 on the whole-GPU plan | decode@4 25.1 -> 95.1 tok/s (+279%, A/B accept), decode@8 173 tok/s, TPOT 38 -> 42 / 46 ms; ttft@2048 unchanged (guard ok); batched logits match single streams | `wiki/experience/batched-decode-20261125.md` |
+| `decode_batch` 4 with GPU + CPU replicas (1:1) | worse than GPU alone at decode@4 (52 tok/s): the split halves the GPU's batch and the CPU is slow; equal at decode@8 | same note |
 
 CPU replicas default to 4 threads on the 4 P-cores (latency hint). 16 threads (adding E-cores and
 LP E-cores) was slower in a quick test (decode 11 vs 17.8 tok/s); thread count and core type are

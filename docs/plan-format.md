@@ -88,10 +88,11 @@ work concurrently. Examples: `plans/examples/split-*.json`.
 | `replicas[].static_seq` | list of static token counts (e.g. `[1, 256]`): compiled variants for a static-shape device; inputs are padded to the smallest variant that fits. Only for stateless stages (MLP units), the only kind the NPU computes correctly |
 | `pipeline` | `true`: a chunked prefill runs as a pipeline, stage s on chunk k+1 while stage s+1 works on chunk k |
 | `prefill_chunk` | chunk size; with NPU stages it must be one of the stage's `static_seq` values (or smaller) |
+| `decode_batch` | streams pinned to the same replicas decode together in groups of up to this many rows (one request per stage with B rows; weights are read once per step for B tokens). Each stream still prefills alone; joining a group copies its state in (KV caches left-padded, masked per row). NPU MLP stages see the B rows as tokens, so a `static_seq` value >= B is needed |
 | `config`, `device_config` | as for `ov`; a replica's `config` overrides `config` |
 
-How it runs: one thread per stream; a decode step runs the stream's stages in order on its
-pinned replicas; different streams run at the same time, so replicas on different devices
-serve streams in parallel (stream-level data parallelism). `hov check` checks every replica
+How it runs: one thread per stream (or per batch group); a decode step runs the stages in order
+on the pinned replicas; different streams or groups run at the same time, so replicas on
+different devices serve them in parallel (stream-level data parallelism). `hov check` checks every replica
 of every stage (`per_path` in the record); `hov bench --trace` writes a Chrome trace per metric
 (open in ui.perfetto.dev) with one track per stage replica.

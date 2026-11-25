@@ -94,6 +94,7 @@ class SplitEngine:
         self.static_seq = None
         self.chunk = plan.get("prefill_chunk")
         self.pipeline = bool(plan.get("pipeline"))
+        self.decode_batch = int(plan.get("decode_batch") or 1)
         self.cycles = [itertools.cycle(_assignment(st.get("assign") or [1] * len(st["replicas"])))
                        for st in plan["stages"]]
         self.lock = threading.Lock()
@@ -132,6 +133,9 @@ class SplitEngine:
                 replicas = [next(c) for c in self.cycles]
         return SplitStream(self, sid, replicas)
 
+    def batch(self, members: list["SplitStream"]) -> "BatchGroup":
+        return BatchGroup(self, members)
+
     def paths(self) -> list[list[int]]:
         """Replica choices that together exercise every replica of every stage (for checks)."""
         width = max(len(r) for r in self.compiled)
@@ -164,7 +168,7 @@ class SplitEngine:
             per_stage.append({"id": sm.id, "units": f"{sm.units[0]}..{sm.units[-1]}", "replicas": rep_info})
         return {"backend": "split", "execution_devices": sorted(set(exec_devs)), "compile_s": round(self.compile_s, 2),
                 "fusion": {k: fusion.get(k, 0) for k in FUSION_KEYS.values()}, "stages": per_stage,
-                "pipeline": self.pipeline, "prefill_chunk": self.chunk}
+                "pipeline": self.pipeline, "prefill_chunk": self.chunk, "decode_batch": self.decode_batch}
 
 
 class SplitStream:
@@ -202,13 +206,15 @@ class SplitStream:
 
     def _run_stage(self, s: int, feed: dict, hidden: np.ndarray | None, chunk: int) -> np.ndarray:
         inp = {k: v for k, v in feed.items() if k in self.names[s]}
-        req, rows = self.reqs[s], None
+        req, rows, shape = self.reqs[s], None, None
         if isinstance(req, dict):  # static variants: smallest T that fits, rows padded with zeros
+            shape = hidden.shape  # [B, T, H]: per-token stage, so batch rows become tokens
+            hidden = hidden.reshape(1, shape[0] * shape[1], shape[2])
             rows = hidden.shape[1]
             fits = [t for t in req if t >= rows]
             if not fits:
                 raise ValueError(f"{self.tracks[s]}: {rows} tokens exceed static variants {sorted(req)}; "
-                                 "set prefill_chunk to one of them")
+                                 "set prefill_chunk (or decode_batch) to fit one of them")
             t = min(fits)
             req = req[t]
             if t > rows:
@@ -223,7 +229,9 @@ class SplitStream:
             tr.add(f"chunk {chunk}" if chunk >= 0 else "step", self.tracks[s], self.id, t0, t1,
                    tokens=int(feed["position_ids"].shape[-1]))
         out = req.get_output_tensor(0).data
-        return (out[:, :rows] if rows is not None else out).copy()
+        if rows is None:
+            return out.copy()
+        return out[:, :rows].reshape(shape[0], shape[1], -1).copy()
 
     def forward(self, ids, chunk: int = -1) -> np.ndarray:
         ids = np.asarray(ids, dtype=np.int64)
@@ -291,3 +299,90 @@ class SplitStream:
                 break
             logits = self.forward([tok])
         return out
+
+
+class BatchGroup(SplitStream):
+    """Several prefilled streams decoding together: one request per stage with B rows.
+
+    Each member's state is copied into the batch request: states are concatenated on the batch
+    axis, and a state with a sequence axis (the full-attention KV caches) is left-padded with
+    zeros to the longest member; the per-row attention mask hides the padding. Recurrent and
+    convolution states have no sequence axis. Members must share their replicas and are not used
+    afterwards. A decode step then reads every weight once for B tokens.
+    """
+
+    def __init__(self, engine: SplitEngine, members: list[SplitStream]):
+        if len({tuple(m.replicas) for m in members}) != 1:
+            raise ValueError("batch members must be pinned to the same replicas")
+        with engine.lock:
+            gid = engine.n_streams
+            engine.n_streams += 1
+        super().__init__(engine, gid, members[0].replicas)
+        self.lens = [m.past for m in members]
+        self.lmax = max(self.lens)
+        self.steps = 0
+        b = len(members)
+        for s, req in enumerate(self.reqs):
+            if isinstance(req, dict):
+                continue
+            if engine.plan["stages"][s]["replicas"][self.replicas[s]]["device"] == "GPU":
+                self._prime(s, b)
+            mine = {st.name: st for st in req.query_state()}
+            theirs = [{st.name: st.state.data for st in m.reqs[s].query_state()} for m in members]
+            for name, st in mine.items():
+                st.state = ov.Tensor(_stack_left_padded([t[name] for t in theirs]))
+
+    def _prime(self, s: int, b: int) -> None:
+        """Run the stage once on B x L_max zeros before its states are set.
+
+        The GPU plugin ignores a KV cache set with set_state unless the request has already run a
+        sequence of that length: without this the batched logits were wrong even for one stream;
+        with it they match exactly (OpenVINO 2026.3). The states are overwritten right after.
+        """
+        t, h = self.lmax, self.engine.bundle.hidden_size
+        feed = {"inputs_embeds": np.zeros((b, t, h), np.float32), "attention_mask": np.ones((b, t), np.int64),
+                "position_ids": np.broadcast_to(np.arange(t, dtype=np.int64), (4, b, t)).copy(),
+                "beam_idx": np.arange(b, dtype=np.int32)}
+        inp = {k: v for k, v in feed.items() if k in self.names[s]}
+        if stagemod.HIDDEN_IN in self.names[s]:
+            inp[stagemod.HIDDEN_IN] = np.zeros((b, t, h), np.float32)
+        self.reqs[s].infer(inp)
+
+    def __len__(self) -> int:
+        return len(self.lens)
+
+    def step(self, tokens) -> np.ndarray:
+        """One token per row; returns logits [B, vocab]."""
+        b = len(self.lens)
+        total = self.lmax + self.steps + 1
+        mask = np.ones((b, total), dtype=np.int64)
+        for i, n in enumerate(self.lens):
+            mask[i, :self.lmax - n] = 0
+        pos = np.array([n + self.steps for n in self.lens], dtype=np.int64)
+        feed = {"inputs_embeds": self.engine.bundle.embed(np.asarray(tokens, dtype=np.int64)).reshape(b, 1, -1),
+                "attention_mask": mask,
+                "position_ids": np.broadcast_to(pos[None, :, None], (4, b, 1)).copy(),
+                "beam_idx": np.arange(b, dtype=np.int32)}
+        h = None
+        for s in range(len(self.reqs)):
+            h = self._run_stage(s, feed, h, -1)
+        self.steps += 1
+        return h[:, -1]
+
+
+def _stack_left_padded(parts: list[np.ndarray]) -> np.ndarray:
+    """Concatenate [1, ...] states on axis 0; left-pad the one axis whose length differs."""
+    shapes = [p.shape for p in parts]
+    differ = [ax for ax in range(1, len(shapes[0])) if len({s[ax] for s in shapes}) > 1]
+    if len(differ) > 1:
+        raise ValueError(f"states differ on several axes: {shapes}")
+    if differ:
+        ax = differ[0]
+        longest = max(s[ax] for s in shapes)
+        padded = []
+        for p in parts:
+            widths = [(0, 0)] * p.ndim
+            widths[ax] = (longest - p.shape[ax], 0)
+            padded.append(np.pad(p, widths))
+        parts = padded
+    return np.concatenate(parts, axis=0)

@@ -9,7 +9,8 @@
 | A2 | six skills, four roles rendered for Copilot and Claude Code, goal prompt, protocol docs, wiki pitfalls | done (67b8b23) |
 | A3 | Trial 1: Copilot (and Claude Code) run rounds with the HETERO backend | done: `docs/trials/2026-11-20-claude-subagents-smoke.md`, `docs/trials/2026-11-20-copilot.md` |
 | A4 | split backend: per-stage compiled models (bit-exact), replicas with stream pinning (stream-level data parallelism), pipelined chunked prefill, static NPU variants for MLP stages, request pooling for the NPU, Chrome traces; decode throughput measured over a common window | done (core): `wiki/experience/split-backend-20261120.md` |
-| A4b | batching streams into one request (B > 1), asymmetric prefill chunks, continuous scheduling across streams, CPU replica precision/weight compression, static-KV attention for the NPU (or NPUW) | planned |
+| A4b | batching streams into one request (`decode_batch`) | done: decode@4 +279%, decode@8 6.9x (`wiki/experience/batched-decode-20261125.md`) |
+| A4c | asymmetric prefill chunks, continuous scheduling (streams joining/leaving batch groups), CPU replica precision/weight compression, static-KV attention for the NPU (or NPUW) | planned |
 | A5 | Trial 2: both backends, Copilot vs Claude Code | planned |
 
 What A3 measures: final incumbent vs best baseline per target metric (A/B records), correctness,
@@ -31,6 +32,5 @@ the protocol), and which skill text had to change.
 
 - HETERO: one contiguous segment per device on this model (`wiki/pitfalls/hetero-one-segment-per-device.md`).
 - NPU: static shapes only; GatedDeltaNet wrong; lm_head crash (`wiki/pitfalls/npu-static-shapes-and-limits.md`).
-- Concurrent batch-1 streams do not batch: decode@4 equals decode@1 on the GPU; batching streams
-  into one request is planned (A4b). Replicating on GPU + CPU gives +16.6% until shared
-  bandwidth caps it.
+- Batch groups are formed once after prefill; streams cannot join or leave a running group yet,
+  and forming a group primes each GPU stage with one dummy run (`wiki/pitfalls/gpu-kv-set-state.md`).

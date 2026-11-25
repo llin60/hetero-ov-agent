@@ -89,6 +89,31 @@ def compare(ref_logits: np.ndarray, cand_logits: np.ndarray) -> dict:
             "max_kl": float(kl.max()), "max_abs_logit_diff": float(np.abs(ref_logits - cand_logits).max())}
 
 
+def _batched_path(engine, path, refdata) -> dict:
+    """Prefill each prompt alone, then teacher-force all of them as batch groups of decode_batch
+    rows. Prompts differ in length, so the left-padded KV merge and per-row masks are exercised."""
+    ids = refdata["ids"]
+    b = engine.decode_batch
+    cand = {pid: [] for pid in ids}
+    for k in range(0, len(ids), b):
+        group = ids[k:k + b]
+        streams = []
+        for pid in group:
+            s = engine.stream(path)
+            cand[pid].append(s.prefill(refdata[f"{pid}.prompt"]))
+            streams.append(s)
+        g = engine.batch(streams)
+        n = len(refdata[f"{group[0]}.tokens"])
+        for j in range(n - 1):
+            out = g.step([int(refdata[f"{pid}.tokens"][j]) for pid in group])
+            for r, pid in enumerate(group):
+                cand[pid].append(out[r])
+    per_prompt = {pid: compare(refdata[f"{pid}.logits"], np.stack(cand[pid])) for pid in ids}
+    o = compare(np.concatenate([refdata[f"{pid}.logits"] for pid in ids]),
+                np.concatenate([np.stack(cand[pid]) for pid in ids]))
+    return {"replicas": path, "batched": b, "overall": o, "per_prompt": per_prompt}
+
+
 def run_check(plan: dict, engine=None, ref: str | None = None) -> dict:
     cfg = load_config()
     ref = ref or cfg["reference"]
@@ -112,6 +137,10 @@ def run_check(plan: dict, engine=None, ref: str | None = None) -> dict:
             all_cand.append(cand)
         o = compare(np.concatenate(all_ref), np.concatenate(all_cand))
         per_path.append({"replicas": path, "overall": o, "per_prompt": per_prompt})
+        if getattr(engine, "decode_batch", 1) > 1:  # the same prompts decoded as batch groups
+            per_path.append(_batched_path(engine, path, refdata))
+            o = per_path[-1]["overall"] if per_path[-1]["overall"]["top1_agreement"] < o["top1_agreement"] or \
+                per_path[-1]["overall"]["mean_kl"] > o["mean_kl"] else o
         if overall is None or (o["top1_agreement"], -o["mean_kl"]) < (overall["top1_agreement"], -overall["mean_kl"]):
             overall = o  # the worst path decides
     lengths = {pid: int(len(refdata[f"{pid}.prompt"])) for pid in refdata["ids"]}

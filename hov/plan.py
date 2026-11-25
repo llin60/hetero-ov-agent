@@ -11,7 +11,7 @@ from hov import paths, units
 
 BACKENDS = ("ov", "split")
 KEYS = {"schema", "name", "backend", "model", "device", "affinity", "config", "device_config",
-        "static_seq", "prefill_chunk", "notes", "parent", "stages", "pipeline"}
+        "static_seq", "prefill_chunk", "notes", "parent", "stages", "pipeline", "decode_batch"}
 DEVICES = ("CPU", "GPU", "NPU")
 
 
@@ -59,6 +59,8 @@ def validate(plan: dict, layer_types: list[str] | None = None) -> list[str]:
         errs.append(f"backend must be one of {BACKENDS}")
     if plan.get("backend") == "split":
         return errs + _validate_split(plan, layer_types)
+    if plan.get("decode_batch") not in (None, 1):
+        errs.append("decode_batch needs the split backend (a one-stage split plan is the whole model)")
     device = plan.get("device")
     if not isinstance(device, str) or not device:
         errs.append("device is required, e.g. GPU or HETERO:GPU,CPU")
@@ -154,7 +156,7 @@ def _validate_split(plan: dict, layer_types: list[str] | None) -> list[str]:
         if a is not None and (not isinstance(a, list) or len(a) != len(reps) or
                               not all(isinstance(x, int) and x >= 0 for x in a) or not any(a)):
             errs.append(f"stage {sid}: assign must be one non-negative integer weight per replica")
-    for key in ("prefill_chunk",):
+    for key in ("prefill_chunk", "decode_batch"):
         v = plan.get(key)
         if v is not None and (not isinstance(v, int) or v <= 0):
             errs.append(f"{key} must be a positive integer or null")

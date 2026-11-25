@@ -1,0 +1,18 @@
+{
+ "schema": "plan.v1",
+ "name": "split-gpu-batch8",
+ "backend": "split",
+ "decode_batch": 8,
+ "stages": [
+  {
+   "id": "all",
+   "select": "all",
+   "replicas": [
+    {
+     "device": "GPU"
+    }
+   ]
+  }
+ ],
+ "notes": "Whole model on GPU; concurrent streams decode in batch groups of up to 8. decode@8 173 tok/s vs 25 for batch-1 streams (2026-11-25)."
+}

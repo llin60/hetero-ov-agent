@@ -16,8 +16,9 @@ mean the hand-off or a serial dependency dominates.
   0.98-1.13x decode gains on AMD for the same reason.
 - Concurrent streams as separate batch-1 requests are serialized on one GPU queue; on the
   baseline, 4 streams gave the same total tok/s as 1. Throughput gains need either a second
-  device serving some streams concurrently (split backend replicas: +16.6% with the CPU), or
-  batching streams into one request (not built yet).
+  device serving some streams concurrently (split backend replicas: +16.6% with the CPU), or,
+  far better, batching streams into one request (`decode_batch`: weights read once per step
+  for B tokens; decode@4 +279%, decode@8 6.9x on the GPU).
 
 ## Levers expressible now (HETERO backend)
 
@@ -34,7 +35,8 @@ mean the hand-off or a serial dependency dominates.
 
 | Lever | When the evidence points to it | Measured so far |
 |---|---|---|
-| Replicate the whole model on a second device and split streams (`replicas`, `assign`) | decode@N, N >= 2, one device busy and another idle | GPU+CPU 1:1: decode@4 +16.6% (A/B accept); total capped by shared bandwidth |
+| Batch concurrent streams (`decode_batch`) | decode@N, N >= 2, with batch-1 streams | GPU batch 4: decode@4 +279% (A/B accept); batch 8: decode@8 6.9x; the largest decode lever found |
+| Replicate the whole model on a second device and split streams (`replicas`, `assign`) | decode@N, N >= 2, one device busy and another idle | GPU+CPU 1:1 with batch-1 streams: decode@4 +16.6%; with `decode_batch` 4 it loses at decode@4 (the GPU batch halves) |
 | `assign` weights (e.g. GPU 3 : CPU 1) | per-stream rates in the bench record are very uneven | untested |
 | CPU replica settings (`config`: threads, core type, precision) | CPU replica slow or hogging bandwidth | default 4 P-core threads; 16 threads slower |
 | Offload MLP units to the NPU (`static_seq` variants) with a pipelined prefill | long-prompt TTFT with the GPU at busy 1.0 | 1 MLP: correct, no gain; more MLPs and larger chunks untested; precision cost grows per MLP |

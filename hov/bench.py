@@ -2,8 +2,9 @@
 
 Inputs are random token ids from a fixed seed (no special tokens), so every plan sees the same
 work. TTFT covers embedding, the whole prefill (all chunks) and the argmax of the last logits.
-Decode runs N streams concurrently, one thread and one infer request each, after a prefill of
-`ctx` tokens per stream. Every stream keeps decoding until the slowest has done `steps` steps;
+Decode runs N streams concurrently, one thread and one infer request each (or, with the split
+backend's `decode_batch`, one thread per batch group of streams on the same replicas), after a
+prefill of `ctx` tokens per stream. Every stream keeps decoding until the slowest has done `steps` steps;
 throughput is all tokens finished in that window / its length, so streams on a faster device
 are not held back by one on a slower device (as in serving). Device busy fractions come from
 system-wide counters over each measurement window (hov/devmon.py).
@@ -67,45 +68,68 @@ def decode(engine, streams: int, steps: int = 32, ctx: int = 256, warmup_steps: 
     first = []
     for i, s in enumerate(ss):
         first.append(int(np.argmax(s.prefill(random_ids(ctx, SEED + i)))))
-    step_ns: list[list[int]] = [[] for _ in ss]
-    barrier = threading.Barrier(streams + 1)
+    units = _decode_units(engine, ss, first)  # [(step(tokens) -> logits rows, first tokens)]
+    ends: list[list[int]] = [[] for _ in units]
+    step_ns: list[list[int]] = [[] for _ in units]
+    barrier = threading.Barrier(len(units) + 1)
     done = threading.Event()
     finished = [0]
     lock = threading.Lock()
 
     def worker(i: int) -> None:
-        s, tok = ss[i], first[i]
+        step, toks = units[i]
         for _ in range(warmup_steps):
-            tok = int(np.argmax(s.forward([tok])))
+            toks = [int(t) for t in np.argmax(step(toks), axis=-1)]
         barrier.wait()
         while not done.is_set():
             t0 = time.perf_counter_ns()
-            tok = int(np.argmax(s.forward([tok])))
-            step_ns[i].append(time.perf_counter_ns() - t0)
+            toks = [int(t) for t in np.argmax(step(toks), axis=-1)]
+            t1 = time.perf_counter_ns()
+            step_ns[i].append(t1 - t0)
+            ends[i].append(t1)
             if len(step_ns[i]) == steps:
                 with lock:
                     finished[0] += 1
-                    if finished[0] == streams:
+                    if finished[0] == len(units):
                         done.set()
 
-    threads = [threading.Thread(target=worker, args=(i,)) for i in range(streams)]
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(len(units))]
     for t in threads:
         t.start()
     barrier.wait()
     a = devmon.snap()
-    t0 = time.perf_counter()
+    t0 = time.perf_counter_ns()
     done.wait()
-    wall = time.perf_counter() - t0
+    t_done = time.perf_counter_ns()
     util = devmon.busy(a, devmon.snap())
     for t in threads:
         t.join()
-    # Tokens finished inside the window; a step still running at the deadline is not counted.
-    tokens = sum(len(row) for row in step_ns) - (streams - 1)
+    # Tokens of steps completed inside the window [t0, t_done].
+    widths = [len(u[1]) for u in units]
+    tokens = sum(w * sum(1 for e in row if e <= t_done) for w, row in zip(widths, ends))
     tpot = _stats_ms([v for row in step_ns for v in row])
-    per_stream = [round(len(row) / (sum(row) / 1e9), 2) for row in step_ns]
+    per_stream = [round(len(row) / (sum(row) / 1e9), 2) for row, w in zip(step_ns, widths) for _ in range(w)]
     return {"metric": f"decode@{streams}", "streams": streams, "steps": steps, "ctx": ctx,
-            "tok_s": round(tokens / wall, 2), "tpot_median_ms": tpot["median_ms"],
+            "batch_sizes": widths if max(widths) > 1 else None,
+            "tok_s": round(tokens / ((t_done - t0) / 1e9), 2), "tpot_median_ms": tpot["median_ms"],
             "tpot_p90_ms": tpot["p90_ms"], "per_stream_tok_s": per_stream, "busy": util}
+
+
+def _decode_units(engine, ss, first):
+    """Streams decode one by one, or in batch groups of up to `decode_batch` per replica set."""
+    b = getattr(engine, "decode_batch", 1)
+    if b <= 1:
+        return [(lambda toks, s=s: s.forward(toks)[None], [tok]) for s, tok in zip(ss, first)]
+    by_replicas: dict[tuple, list[int]] = {}
+    for i, s in enumerate(ss):
+        by_replicas.setdefault(tuple(s.replicas), []).append(i)
+    units = []
+    for idx in by_replicas.values():
+        for k in range(0, len(idx), b):
+            members = idx[k:k + b]
+            g = engine.batch([ss[i] for i in members])
+            units.append((g.step, [first[i] for i in members]))
+    return units
 
 
 def parse_metric(spec: str) -> tuple[str, int]:

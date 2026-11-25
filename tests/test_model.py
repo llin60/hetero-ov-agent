@@ -74,3 +74,33 @@ def test_split_stages_match_the_whole_model_bit_exactly(bundle):
             h = r.get_output_tensor(0).data.copy()
         assert np.array_equal(h, full.get_output_tensor(0).data)
         past += t
+
+
+def test_batch_group_matches_single_streams(bundle):
+    """CPU f32: streams of different lengths merged into one batch (left-padded KV) decode exactly
+    as they do alone."""
+    from hov.engine import make_engine
+
+    plan = {"schema": "plan.v1", "name": "b", "backend": "split", "decode_batch": 2,
+            "config": {"INFERENCE_PRECISION_HINT": "f32", "KV_CACHE_PRECISION": "f32"},
+            "stages": [{"id": "a", "select": "L0-L11", "replicas": [{"device": "CPU"}]},
+                       {"id": "b", "select": ["L12-L23", "head"], "replicas": [{"device": "CPU"}]}]}
+    e = make_engine(plan, bundle)
+    prompts = [bundle.tokenize("The capital of France is"), bundle.tokenize("One, two, three, four, five, six,")]
+    alone = []
+    for ids in prompts:
+        s = e.stream()
+        out = [s.prefill(ids)]
+        for tok in (11, 22, 33):
+            out.append(s.forward([tok]))
+        alone.append(np.stack(out))
+    streams = [e.stream() for _ in prompts]
+    firsts = [s.prefill(ids) for s, ids in zip(streams, prompts)]
+    g = e.batch(streams)
+    batched = [[f] for f in firsts]
+    for tok in (11, 22, 33):
+        rows = g.step([tok, tok])
+        for r in range(2):
+            batched[r].append(rows[r])
+    for r in range(2):
+        np.testing.assert_allclose(np.stack(batched[r]), alone[r], rtol=0, atol=1e-4)
