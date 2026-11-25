@@ -59,6 +59,9 @@ uv run hov plan diff <incumbent plan file> runs/<session>/plans/rNN-<slug>.json
 ```
 
 **Check**: `changes_besides_name_notes_parent` lists only the keys the stated change touches.
+If the change needs another backend (e.g. `decode_batch` needs `split`), `backend`, `device` and
+`stages` also appear; that is one change when the stages re-express the incumbent's placement
+exactly (`docs/protocol.md`, "What counts as one change").
 
 ### 4. Validate
 

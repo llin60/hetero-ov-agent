@@ -63,6 +63,7 @@ Source: `wiki/experience/hetero-baseline-20261120.md`.
 | NPU replica of a stage holding state (any mixer) | refused: `static_seq` needs a stateless stage | `hov/split.py` |
 | `decode_batch` 4 / 8 on the whole-GPU plan | decode@4 25.1 -> 95.1 tok/s (+279%, A/B accept), decode@8 173 tok/s, TPOT 38 -> 42 / 46 ms; ttft@2048 unchanged (guard ok); batched logits match single streams | `wiki/experience/batched-decode-20261125.md` |
 | `decode_batch` 4 with GPU + CPU replicas (1:1) | worse than GPU alone at decode@4 (52 tok/s): the split halves the GPU's batch and the CPU is slow; equal at decode@8 | same note |
+| `prefill_chunk` 2048 on the whole-GPU split plan with `decode_batch` 4 | ttft@8192 faster (A/B accept, 8/8 slices; same gain as on the `ov` backend), decode@4 and ttft@2048 unchanged (guards ok); correct across 3 chunks on the single and batched paths | `runs/trial-claude-3/round-02/verdict.json`, `wiki/experience/split-chunk2048-batch4-20261125.md`, `wiki/experience/copilot-prefill-chunk-tradeoff.md` |
 
 CPU replicas default to 4 threads on the 4 P-cores (latency hint). 16 threads (adding E-cores and
 LP E-cores) was slower in a quick test (decode 11 vs 17.8 tok/s); thread count and core type are

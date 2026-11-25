@@ -39,8 +39,9 @@ Plan format (backends `ov` and `split`): `docs/plan-format.md`; example split pl
 - One change per round. The optimizer writes `round-NN/hypothesis.md`, the partitioner the plan
   in `runs/<session>/plans/`, the executor runs check and bench, the checker re-runs A/B and
   writes `round-NN/verdict.json` (`assets/verdict.schema.json`).
-- Numbers come only from tool output recorded with `--session`. Never type a measurement into a
-  file by hand; cite the record path instead.
+- Numbers come only from tool output recorded with `--session` (or `hov ab` records in
+  `runs/ab/`). A number restated in a hypothesis or note sits next to the record path it came
+  from; never write a measurement that no record contains.
 - A speedup is a `hov ab` accept, never two separately measured medians.
 - A candidate that fails `hov check` (correctness or fusion) is rejected whatever its speed.
 - Stop when the round budget is used, two rounds in a row end in hold/reject with no new
@@ -56,7 +57,8 @@ say so. Developing the tools is a separate task with its own commits.
 
 - `wiki/pitfalls/`: what failed before and why (read before writing a plan).
 - `wiki/experience/`: measured lessons. New notes start `status: candidate`; `verified` needs a
-  session and record path; contradicted notes become `refuted` and stay.
+  reproducible record (a session record or an A/B record in `runs/ab/`); contradicted notes
+  become `refuted` and stay.
 - References the techniques come from (cite, do not copy code): HeteroMosaic (AMD Ryzen AI:
   per-layer stages, causal micro-batched prefill), mllm / llm.npu (Qualcomm: static-shape
   linears on NPU, attention on CPU, chunk-sharing graphs, NPU-first scheduling).

@@ -32,7 +32,10 @@ runs/<session>/
 
 Right after `hov session new`, measure the incumbent inside the session so every later
 comparison has records of its own: `uv run hov check <incumbent> --session <s>` and
-`uv run hov bench <incumbent> --session <s>` (records land in `runs/<session>/`).
+`uv run hov bench <incumbent> --session <s>`. Round-0 records land in the session root
+(`runs/<session>/check-<plan>.json`, `bench-<plan>.json`), not in a round directory. Then mark
+it: `uv run hov ledger mark <s> --plan <name> --status baseline --reason "incumbent, round 0"
+--evidence <the two records>`.
 
 ## One round
 
@@ -41,9 +44,10 @@ comparison has records of its own: `uv run hov check <incumbent> --session <s>` 
 2. **Partitioner**: write `runs/<session>/plans/rNN-<slug>.json` with `parent` set to the
    incumbent's plan name (`incumbent_plan_name` in `hov session status`); `uv run hov plan validate`
    must report it valid with no warning; `uv run hov plan diff <incumbent> <plan>` shows the change.
-3. **Executor**: `uv run hov check <plan> --session <s>` then
-   `uv run hov bench <plan> --session <s> --ttft ... --decode ...`. A failure is a result:
-   report the error record; do not change the plan (that is the partitioner's job).
+3. **Executor**: smoke test (`uv run hov run <plan>`), then `uv run hov check <plan> --session <s>`
+   and `uv run hov bench <plan> --session <s> --ttft ... --decode ...` (add `--trace` for split
+   plans). A failure is a result: report the error record; do not change the plan (that is the
+   partitioner's job).
 4. **Checker** (fresh context, writes only `verdict.json`):
    - `uv run hov guard <session> --round N`;
    - read the check record (correctness, fusion, execution devices);
@@ -52,6 +56,16 @@ comparison has records of its own: `uv run hov check <incumbent> --session <s>` 
      `uv run hov ledger mark <s> --plan <name> --status accepted|rejected|held|invalid --reason ... --evidence <records>`
      adding `--incumbent <plan file>` when accepted.
 5. Back to the optimizer, which reads the verdict notes before anything else.
+
+## What counts as one change
+
+One lever per round. Re-expressing the incumbent in another backend without changing its
+placement, precision or settings (e.g. the whole model on one GPU as a one-stage split plan,
+because `decode_batch` exists only there) is part of the change that needs it, not a second
+change; the hypothesis says so and `hov plan diff` will also list `backend`, `device` and `stages`.
+
+The primary and guard metrics are the objective's metrics; other measurements (decode@1, TPOT,
+ttft@512) are context unless the objective names them.
 
 ## Decisions
 

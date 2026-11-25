@@ -35,6 +35,9 @@ def write(sess: str | Path) -> Path:
         else:
             lines.append("- No verdict.")
         lines.append("")
+    closing = d / "closing.md"
+    if closing.exists():
+        lines += ["## Closing notes (optimizer)", "", closing.read_text().strip(), ""]
     problems = ledger.verify(sess)
     edited = ledger.edited_after_mark(sess)
     lines += ["## Integrity", "", f"- Ledger hash chain: {'intact' if not problems else '; '.join(problems)}.",

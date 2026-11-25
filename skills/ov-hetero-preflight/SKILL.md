@@ -63,8 +63,16 @@ uv run hov check <plan file> --session <session>
 uv run hov bench <plan file> --session <session>
 ```
 
-**Check**: `uv run hov ledger show <session>` has a row for the incumbent with `correct = yes` and
-bench numbers. Later rounds cite these records, not records from other sessions.
+Then mark it as the session's starting point:
+
+```bash
+uv run hov ledger mark <session> --plan <name> --status baseline --reason "incumbent, round 0" \
+  --evidence runs/<session>/check-<name>.json runs/<session>/bench-<name>.json
+```
+
+**Check**: `uv run hov ledger show <session>` has a `baseline` row for the incumbent with
+`correct = yes` and bench numbers. Round-0 records live in the session root. Later rounds cite
+these records, not records from other sessions.
 
 ## Returns
 

@@ -11,7 +11,7 @@
 | A4 | split backend: per-stage compiled models (bit-exact), replicas with stream pinning (stream-level data parallelism), pipelined chunked prefill, static NPU variants for MLP stages, request pooling for the NPU, Chrome traces; decode throughput measured over a common window | done (core): `wiki/experience/split-backend-20261120.md` |
 | A4b | batching streams into one request (`decode_batch`) | done: decode@4 +279%, decode@8 6.9x (`wiki/experience/batched-decode-20261125.md`) |
 | A4c | asymmetric prefill chunks, continuous scheduling (streams joining/leaving batch groups), CPU replica precision/weight compression, static-KV attention for the NPU (or NPUW) | planned |
-| A5 | Trial 2: both backends, Copilot vs Claude Code | planned |
+| A5 | Trial 2: both backends | Claude subagents done (`docs/trials/2026-11-25-claude-subagents-split.md`: decode@4 +281%, ttft@8192 +4.6%, 2 accepts); Copilot run pending |
 
 What A3 measures: final incumbent vs best baseline per target metric (A/B records), correctness,
 rounds used, manual interventions per round, failure modes of the skills (where an agent left

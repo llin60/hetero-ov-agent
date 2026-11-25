@@ -84,11 +84,16 @@ by name. Do not do their steps yourself: a separate checker is the point.
 Stop when the round budget is used, two consecutive rounds were held/rejected without new
 information, or no hypothesis has evidence behind it. Otherwise go to step 1.
 
+Write the stop reason, the final versus starting incumbent (citing the accepting A/B records),
+new knowledge and open levers in `runs/<session>/closing.md`; `hov report` includes it (do not
+edit `report.md` by hand: it is regenerated).
+
 ```bash
 uv run hov report <session>
 ```
 
-**Check**: `runs/<session>/report.md` exists and its integrity line says the ledger is intact.
+**Check**: `runs/<session>/report.md` exists, ends with your closing notes, and its integrity
+lines say the ledger is intact and no round file changed after its decision.
 
 ## Returns
 

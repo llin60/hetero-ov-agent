@@ -1,0 +1,19 @@
+{
+ "schema": "plan.v1",
+ "name": "split-gpu-batch4-chunk2048",
+ "backend": "split",
+ "prefill_chunk": 2048,
+ "decode_batch": 4,
+ "stages": [
+  {
+   "id": "all",
+   "select": "all",
+   "replicas": [
+    {
+     "device": "GPU"
+    }
+   ]
+  }
+ ],
+ "notes": "Best plan found by session trial-claude-3 (Claude subagents, 2026-11-25): vs the GPU baseline decode@4 +280.9% and ttft@8192 +4.6% (A/B accepts), ttft@2048 unchanged."
+}

@@ -21,7 +21,8 @@ Needs a validated plan from the partitioner.
 
 ## Inputs
 
-- Session, round and plan path: from the partitioner's hand-off.
+- Session, round and plan path: from the partitioner's hand-off; otherwise the round from
+  `runs/<session>/state.json` and the plan from the `Candidate plan` line of `hypothesis.md`.
 - Metrics: the primary and guard metrics in `hypothesis.md` (e.g. primary `decode@4`, guards
   `ttft@8192` -> `--ttft 8192 --decode 4`); if it names none, the default
   `--ttft 512,2048,8192 --decode 1,4`.

@@ -32,8 +32,8 @@ and a ledger decision. Start from a fresh context: read the files, not the other
 uv run hov guard <session> --round <N>
 ```
 
-**Check**: `ok: true`, and note the printed `record` path (guard records are timestamped; cite
-this one). If false, the round is `invalid`: write the verdict with the guard evidence, list
+**Check**: `ok: true`, and note the printed `record` path (guard records are timestamped; only
+runs with `--round` write one; cite yours). If false, the round is `invalid`: write the verdict with the guard evidence, list
 `protected_changed` / `ledger_problems` in the notes, and stop.
 
 ### 2. Read the correctness record

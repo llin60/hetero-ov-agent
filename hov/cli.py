@@ -196,9 +196,9 @@ def cmd_guard(args) -> int:
     from hov import guard
 
     res = guard.check(args.session)
-    d = _artifact_dir(args)
+    d = _artifact_dir(args) if args.round else None  # only the checker's --round run is evidence
     if d:
-        f = d / f"guard-{time.strftime('%Y%m%dT%H%M%S')}.json"  # never overwrite cited evidence
+        f = d / f"guard-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.json"  # UTC, like A/B records
         f.write_text(json.dumps(res, indent=1))
         res["record"] = str(f)
     _print(res)
@@ -251,7 +251,7 @@ def cmd_session(args) -> int:
 
         inc = planmod.load(st["incumbent"])
         out["incumbent_plan_name"] = inc["name"]
-    out["table"] = ledger.table(args.name)
+    out["table"] = ledger.table(session.resolve(args.name))
     _print(out)
     return 0
 
