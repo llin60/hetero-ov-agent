@@ -1,5 +1,8 @@
 # Agent instructions
 
+**Picking the work up?** Read `docs/status.md` first (state, best results, owner's preferences,
+next steps). For a tuning session, `uv run hov session next <session>` names the next role.
+
 This repo tunes heterogeneous LLM inference with OpenVINO on one machine (CPU + iGPU + NPU).
 Agents play four roles: **partitioner** (writes plans), **executor** (compiles and runs them),
 **checker** (verifies correctness and measurements, writes the verdict) and **optimizer**
@@ -25,7 +28,7 @@ or **running a tuning session**. Both follow these rules.
 | `hov check <plan>` | correctness vs the CPU-f32 reference, execution devices, fused kernels |
 | `hov bench <plan>` | TTFT (`ttft@N`) and multi-stream decode (`decode@N`); `--trace` for split plans |
 | `hov ab <base> <cand> --metric M` | accept/reject/hold a candidate (paired slices, 2 SE) |
-| `hov session new/status`, `hov round new` | open a session and its rounds |
+| `hov session new/status/next`, `hov round new` | open a session and its rounds; `next`: who acts next and the handoff prompt |
 | `hov guard <session>` | protected files untouched, ledger intact |
 | `hov verdict validate <file>` | check a verdict against the schema and its evidence |
 | `hov ledger show/mark <session>`, `hov report <session>` | results table, decisions, final report |
@@ -86,3 +89,5 @@ Agent role files (Copilot `.github/agents/`, Claude Code `.claude/agents/`) are 
 - A compile or run failure is a recorded result (`error` in the ledger), not a crash.
 - Model-specific graph knowledge lives in `hov/units.py`, `hov/graph.py` and the wiki.
 - Run `uv run pytest -q` before every commit (it also runs `tools/check_agent_files.py`).
+- At the end of a stage, update `docs/status.md` and `docs/roadmap.md` in the same commit, then
+  push to `origin main`.

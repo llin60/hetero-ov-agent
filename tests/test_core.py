@@ -133,3 +133,35 @@ def test_split_plan_validation():
     gap["stages"] = gap["stages"][:2]
     assert any("cover every unit" in e for e in plan.validate(gap, LT24))
     assert _assignment([3, 1]) == [0, 1, 0, 0] and _assignment([1, 1]) == [0, 1]
+
+
+def test_session_next_walks_the_roles(tmp_path):
+    from hov import session
+
+    d = tmp_path / "s"
+    (d / "plans").mkdir(parents=True)
+    st = {"name": "s", "base_commit": "x", "model": "m", "budget_rounds": 1, "round": 0, "incumbent": None}
+    (d / "state.json").write_text(json.dumps(st))
+    nxt = lambda: session.next_step(d)  # noqa: E731
+    assert nxt()["next_role"] == "optimizer" and "open round 1" in nxt()["handoff_prompt"]
+    st["round"] = 1
+    (d / "state.json").write_text(json.dumps(st))
+    rd = d / "round-01"
+    rd.mkdir()
+    (rd / "hypothesis.md").write_text(session.HYPOTHESIS.format(n=1, incumbent="i", session="s"))
+    assert nxt()["next_role"] == "optimizer"  # template not filled yet
+    (rd / "hypothesis.md").write_text("- **Change** (one thing): decode_batch 4")
+    assert nxt()["next_role"] == "partitioner"
+    (d / "plans" / "r01-b4.json").write_text("{}")
+    assert nxt()["next_role"] == "executor"
+    (rd / "check-r01-b4.json").write_text("{}")
+    (rd / "bench-r01-b4.json").write_text("{}")
+    assert nxt()["next_role"] == "checker" and "write verdict.json" in nxt()["handoff_prompt"]
+    (rd / "verdict.json").write_text("{}")
+    assert "ledger" in nxt()["why"]
+    ledger.mark(d, "r01-b4", "accepted", "r", [], 1)
+    assert nxt()["next_role"] == "optimizer" and "budget" in nxt()["why"]
+    (d / "closing.md").write_text("done")
+    assert "report" in nxt()["why"]
+    (d / "report.md").write_text("r")
+    assert nxt()["next_role"] is None

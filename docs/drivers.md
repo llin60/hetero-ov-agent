@@ -40,6 +40,19 @@ Claude Code reads `CLAUDE.md` (which imports `AGENTS.md`), `.claude/skills/` and
 `partitioner`, `executor` and `checker` subagents by name, and each subagent starts with a fresh
 context, which is what the checker needs.
 
+## Handing a session to another agent
+
+All loop state is in `runs/<session>/`, so any runtime can continue any session:
+
+```bash
+uv run hov session next <session>
+```
+
+prints the next role (optimizer, partitioner, executor or checker), why, and the handoff prompt.
+Select that agent (Copilot agent picker, or a Claude Code subagent by name) and give it the
+prompt. Hand over between rounds when you can; mid-round works too because the command reads
+which records exist. For the state of the project as a whole, see `docs/status.md`.
+
 ## Custom agents (phase B)
 
 A custom orchestrator will drive the same roles headlessly: code owns the loop, the checker runs

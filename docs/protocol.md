@@ -28,6 +28,9 @@ runs/<session>/
   report.md          hov report, at the end
 ```
 
+Who acts next is derivable from these files: `uv run hov session next <session>` prints the
+role, the reason and the handoff prompt (use it when switching agents or runtimes).
+
 ## Round 0: the incumbent in this session
 
 Right after `hov session new`, measure the incumbent inside the session so every later

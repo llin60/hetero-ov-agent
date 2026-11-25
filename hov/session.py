@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -86,3 +87,72 @@ def round_dir(session: str | Path, n: int | None = None) -> Path:
     st = state(session)
     n = n or st["round"]
     return resolve(session) / f"round-{n:02d}"
+
+
+def _step(role: str, skill: str, why: str, session: str, instruction: str) -> dict:
+    return {"next_role": role, "skill": skill, "why": why,
+            "handoff_prompt": f"Session `{session}`: {instruction} Follow `skills/{skill}/SKILL.md`."}
+
+
+def next_step(session: str | Path) -> dict:
+    """Which role acts next and with what prompt, read only from the files on disk."""
+    from hov import ledger
+
+    d = resolve(session)
+    st = state(session)
+    name, n = st["name"], st["round"]
+    out = {"session": name, "round": n, "budget_rounds": st["budget_rounds"], "incumbent": st.get("incumbent")}
+    rows = ledger.rows(d)
+    marked_rounds = {r.get("round") for r in rows if r["kind"] == "mark"}
+    if st.get("incumbent") and n == 0:
+        stem = None
+        try:
+            from hov import plan as planmod
+
+            stem = planmod.load(st["incumbent"])["name"]
+        except (OSError, ValueError):
+            pass
+        if stem and not ((d / f"check-{stem}.json").exists() and (d / f"bench-{stem}.json").exists()):
+            return out | _step("optimizer", "ov-hetero-preflight", "the incumbent has no round-0 records in this "
+                               "session", name, "measure the incumbent (preflight step 4, round 0), then open round 1.")
+    if n == 0:
+        return out | _step("optimizer", "ov-hetero-optimize", "no round has been opened", name,
+                           "read the state and evidence, open round 1 and write its hypothesis.")
+    rd = d / f"round-{n:02d}"
+    hyp = rd / "hypothesis.md"
+    if not hyp.exists() or "<what differs from the incumbent plan>" in hyp.read_text():
+        return out | _step("optimizer", "ov-hetero-optimize", f"round {n} has no filled hypothesis", name,
+                           f"write round-{n:02d}/hypothesis.md (one change, primary and guard metrics, evidence).")
+    plans = set((d / "plans").glob(f"r{n:02d}-*.json"))
+    plans |= {d / "plans" / f"{c.stem[len('check-'):]}.json" for c in rd.glob("check-*.json")}
+    m = re.search(r"Candidate plan\*\*:\s*`?([^`\s]+\.json)", hyp.read_text())
+    if m and (paths.root() / m.group(1)).exists():
+        plans.add(paths.root() / m.group(1))
+    plans = sorted(p for p in plans if p.exists())
+    if not plans:
+        return out | _step("partitioner", "ov-hetero-partition", f"round {n} has a hypothesis but no plan "
+                           f"plans/r{n:02d}-*.json", name, f"write the plan that round-{n:02d}/hypothesis.md describes.")
+    plan_names = [p.stem for p in plans]
+    out["plans"] = [str(p) for p in plans]
+    recorded = [p for p in plan_names if (rd / f"check-{p}.json").exists() and (rd / f"bench-{p}.json").exists()]
+    if not recorded:
+        return out | _step("executor", "ov-hetero-execute", f"round {n} plan {plan_names[-1]} has no check and bench "
+                           "records", name, f"smoke-test, check and bench plans/{plan_names[-1]}.json for round {n}.")
+    if not (rd / "verdict.json").exists():
+        return out | _step("checker", "ov-hetero-check", f"round {n} has records but no verdict", name,
+                           f"verify round {n} from the files on disk (guard, check record, A/B per metric) and "
+                           "write verdict.json.")
+    if n not in marked_rounds:
+        return out | _step("checker", "ov-hetero-check", f"round {n} has a verdict but no ledger decision", name,
+                           f"validate round-{n:02d}/verdict.json and record its decision with hov ledger mark.")
+    if n >= st["budget_rounds"] or (d / "closing.md").exists():
+        if not (d / "closing.md").exists():
+            return out | _step("optimizer", "ov-hetero-optimize", "the round budget is used", name,
+                               "write closing.md (stop reason, final vs starting incumbent, lessons) and run hov report.")
+        if not (d / "report.md").exists() or (d / "report.md").stat().st_mtime < (d / "closing.md").stat().st_mtime:
+            return out | _step("optimizer", "ov-hetero-optimize", "closing notes are newer than the report", name,
+                               "run `uv run hov report` to include the closing notes.")
+        return out | {"next_role": None, "skill": None, "why": "the session is closed (closing notes and report "
+                      "written)", "handoff_prompt": None}
+    return out | _step("optimizer", "ov-hetero-optimize", f"round {n} is decided", name,
+                       f"read round-{n:02d}/verdict.json, then open round {n + 1} or stop and write closing.md.")

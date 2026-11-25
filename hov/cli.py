@@ -244,6 +244,9 @@ def cmd_session(args) -> int:
         d = session.new(args.name, args.rounds, args.model, args.incumbent)
         _print({"session": str(d), "state": session.state(d)})
         return 0
+    if args.action == "next":
+        _print(session.next_step(args.name))
+        return 0
     st = session.state(args.name)
     out = {"state": st}
     if st.get("incumbent"):
@@ -357,8 +360,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--incumbent", help="with mark: make this plan file the session's incumbent")
     p.set_defaults(fn=cmd_ledger)
 
-    p = sub.add_parser("session", help="start or inspect a tuning session")
-    p.add_argument("action", choices=["new", "status"])
+    p = sub.add_parser("session", help="start, inspect or hand over a tuning session")
+    p.add_argument("action", choices=["new", "status", "next"],
+                   help="next: which role acts next, why, and the handoff prompt to give it")
     p.add_argument("name")
     p.add_argument("--rounds", type=int, default=8)
     p.add_argument("--model", default=None)

@@ -33,9 +33,13 @@ session report and wiki notes. Needs an open session with an incumbent (`ov-hete
 ### 1. Read the state before deciding anything
 
 ```bash
+uv run hov session next <session>
 uv run hov session status <session>
 uv run hov ledger show <session>
 ```
+
+If `session next` names another role, the session is mid-round: hand off to that role with the
+printed prompt instead of starting a new round.
 
 Read the last round's `verdict.json` notes first, then the wiki notes that match the idea.
 

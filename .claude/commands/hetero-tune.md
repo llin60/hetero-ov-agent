@@ -6,8 +6,9 @@ description: Start or continue a heterogeneous OpenVINO inference tuning session
 Tune heterogeneous inference of the model in this repository on this machine (CPU + iGPU + NPU)
 as the **optimizer**, following `skills/ov-hetero-optimize/SKILL.md`.
 
-- **Session**: $ARGUMENTS. If it does not exist, open it with `ov-hetero-preflight`, then
-  run `ov-hetero-baseline` to pick the incumbent.
+- **Session**: $ARGUMENTS. If it exists, start with `uv run hov session next <session>`
+  and resume at the step it names (hand off to that role if it is not yours). If it does not
+  exist, open it with `ov-hetero-preflight`, then run `ov-hetero-baseline` to pick the incumbent.
 - **Objective**: lower `ttft@8192` and `ttft@2048` (time to first token), and raise `decode@4`
   (total tokens/s over 4 concurrent streams), without regressing the other metrics. Correctness
   must pass `hov check`.
